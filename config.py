@@ -1,8 +1,19 @@
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 
 ROOT_DIR = Path(__file__).resolve().parent
+PROJECT_ENV = ROOT_DIR / ".env"
+USER_ENV = Path.home() / ".chatdie.env"
+
+if USER_ENV.exists():
+    load_dotenv(USER_ENV, override=True)
+elif PROJECT_ENV.exists():
+    load_dotenv(PROJECT_ENV, override=True)
+else:
+    load_dotenv(override=True)
 
 BASE_URL = os.getenv(
     "OPENAI_BASE_URL",
@@ -13,7 +24,7 @@ API_KEY = os.getenv("OPENAI_API_KEY", "dummy")
 
 DEFAULT_MODEL = os.getenv(
     "OPENAI_MODEL",
-    "deepseek-ai/DeepSeek-V4-Flash",
+    os.getenv("LIA_LLM_MODEL", "gpt-5.4"),
 )
 
 MAX_CONTEXT_TOKENS = 500_000
