@@ -1,0 +1,17 @@
+.venv/
+.venv_backup_*/
+__pycache__/
+*.py[cod]
+
+cache/
+conversations/
+uploads/
+tesseract/
+
+*.log
+streamlit.log
+streamlit.err.log
+
+.env
+.env.*
+!.env.example

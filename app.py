@@ -1,0 +1,1656 @@
+import re
+from html import escape
+
+import streamlit as st
+
+from config import (
+    DEFAULT_MODEL,
+    MAX_CONTEXT_TOKENS,
+)
+from llm import complete_response, stream_response
+from conversation_manager import (
+    create_conversation,
+    save_conversation,
+    load_conversation,
+    list_conversations,
+    delete_conversation,
+    rename_conversation,
+)
+from document_manager import (
+    save_uploaded_file,
+    get_or_create_markdown,
+    load_markdown_document,
+    estimate_tokens,
+)
+from export_manager import (
+    EXPORT_FORMATS,
+    export_content,
+    export_filename,
+)
+
+
+SYSTEM_PROMPT = (
+    "Você é um assistente útil, claro e objetivo. "
+    "Responda sempre em português do Brasil. "
+    "Quando documentos estiverem anexados, use-os como fonte "
+    "para responder às perguntas. "
+    "Não invente informações que não estejam nos documentos. "
+    "Quando uma informação não estiver disponível, diga isso claramente. "
+    "Quando o usuário pedir um arquivo de saída, escreva o conteúdo final "
+    "da forma mais limpa possível; o aplicativo cuidará da geração do arquivo."
+)
+
+DOCUMENT_FILE_TYPES = [
+    "pdf",
+    "docx",
+    "xlsx",
+    "xls",
+    "pptx",
+    "txt",
+    "md",
+    "csv",
+    "json",
+    "png",
+    "jpg",
+    "jpeg",
+    "bmp",
+    "tif",
+    "tiff",
+    "webp",
+]
+
+
+st.set_page_config(
+    page_title="Chat DIE",
+    page_icon="💬",
+    layout="wide",
+)
+
+
+def apply_modern_theme() -> None:
+    st.markdown(
+        """
+        <style>
+            :root {
+                --chatdie-bg: #f7f8fb;
+                --chatdie-panel: #ffffff;
+                --chatdie-border: #dfe3ea;
+                --chatdie-text: #17202a;
+                --chatdie-muted: #667085;
+                --chatdie-accent: #155eef;
+            }
+
+            .stApp {
+                background: #ffffff;
+                color: var(--chatdie-text);
+            }
+
+            [data-testid="stSidebar"] {
+                background: #ffffff;
+                border-right: 1px solid var(--chatdie-border);
+            }
+
+            [data-testid="stSidebar"] h1 {
+                font-size: 1.25rem;
+                letter-spacing: 0;
+            }
+
+            [data-testid="stSidebar"] button {
+                border-radius: 8px;
+                border: 1px solid var(--chatdie-border);
+                background: #ffffff;
+            }
+
+            [data-testid="stSidebar"] button .material-symbols-rounded {
+                font-size: 1.05rem;
+            }
+
+            [data-testid="stSidebar"] button:hover {
+                border-color: var(--chatdie-accent);
+                color: var(--chatdie-accent);
+            }
+
+            [data-testid="stSidebar"] a {
+                color: #344054;
+                display: block;
+                font-size: 0.9rem;
+                line-height: 1.25;
+                padding: 0.38rem 0.15rem;
+                text-decoration: none;
+            }
+
+            [data-testid="stSidebar"] a:hover {
+                color: var(--chatdie-accent);
+                text-decoration: underline;
+            }
+
+            [data-testid="stSidebar"] button[kind="tertiary"] {
+                background: transparent !important;
+                border-color: transparent !important;
+                color: #344054 !important;
+                justify-content: flex-start;
+                min-height: 1.35rem;
+                padding: 0.02rem 0.15rem !important;
+                text-align: left;
+            }
+
+            [data-testid="stSidebar"] button[kind="tertiary"]:hover {
+                color: var(--chatdie-accent) !important;
+                text-decoration: underline;
+            }
+
+            [data-testid="stSidebar"] [data-testid="stElementContainer"]:has(button[kind="tertiary"]) {
+                margin-bottom: 0;
+            }
+
+            [data-testid="stSidebar"] details {
+                border: 0;
+                padding: 0;
+            }
+
+            [data-testid="stSidebar"] summary {
+                font-size: 0.95rem;
+                font-weight: 600;
+                padding: 0.25rem 0;
+            }
+
+            .chatdie-current-link {
+                display: block;
+                color: var(--chatdie-accent);
+                font-weight: 650;
+                font-size: 0.9rem;
+                line-height: 1.25;
+                padding: 0.08rem 0.15rem;
+            }
+
+            [data-testid="stSidebar"] div[data-testid="column"]:last-child button {
+                min-height: 2rem;
+                padding: 0.1rem 0.35rem;
+                color: #d92d20;
+                border-color: transparent;
+                background: transparent;
+            }
+
+            [data-testid="stSidebar"] div[data-testid="column"]:last-child button:hover {
+                color: #b42318;
+                border-color: #fecdca;
+                background: #fff1f0;
+            }
+
+            .block-container {
+                max-width: none;
+                width: 100%;
+                padding: 1.25rem 2rem 8rem;
+            }
+
+            .stMarkdown,
+            .stText,
+            [data-testid="stChatMessageContent"] {
+                font-size: 0.94rem;
+                line-height: 1.5;
+            }
+
+            p, li {
+                font-size: 0.94rem;
+                line-height: 1.5;
+            }
+
+            [data-testid="stMarkdownContainer"] {
+                overflow-x: auto;
+                max-width: 100%;
+            }
+
+            [data-testid="stMarkdownContainer"] table {
+                display: table;
+                width: 100%;
+                max-width: 100%;
+                min-width: 0;
+                font-size: 0.82rem;
+                line-height: 1.35;
+                border-collapse: collapse;
+                table-layout: auto;
+            }
+
+            [data-testid="stMarkdownContainer"] th,
+            [data-testid="stMarkdownContainer"] td {
+                padding: 0.35rem 0.5rem;
+                max-width: 22rem;
+                white-space: normal;
+                overflow-wrap: anywhere;
+                word-break: normal;
+                border-color: var(--chatdie-border);
+                vertical-align: top;
+            }
+
+            [data-testid="stMarkdownContainer"] th {
+                background: #f1f4f9;
+                position: sticky;
+                top: 0;
+            }
+
+            [data-testid="stMarkdownContainer"] pre,
+            [data-testid="stMarkdownContainer"] code {
+                font-size: 0.82rem;
+            }
+
+            .main .block-container {
+                padding-bottom: 9rem;
+            }
+
+            h1 {
+                font-size: 1.35rem;
+                letter-spacing: 0;
+                margin-bottom: 0.2rem;
+            }
+
+            .chatdie-subtitle {
+                color: var(--chatdie-muted);
+                font-size: 0.86rem;
+                margin: -0.1rem 0 0.9rem;
+            }
+
+            [data-testid="stChatMessage"] {
+                background: transparent;
+                border: 0;
+                border-radius: 0;
+                padding: 0.25rem 0;
+                box-shadow: none;
+                margin: 0.2rem 0 0.85rem;
+            }
+
+            [data-testid="stChatMessage"] [data-testid="chatAvatarIcon-user"],
+            [data-testid="stChatMessage"] [data-testid="chatAvatarIcon-assistant"] {
+                transform: scale(0.78);
+            }
+
+            [data-testid="stChatMessage"] [data-testid="stChatMessageAvatarUser"],
+            [data-testid="stChatMessage"] [data-testid="stChatMessageAvatarAssistant"] {
+                border-radius: 8px;
+            }
+
+            [data-testid="stChatMessageContent"] {
+                max-width: none;
+            }
+
+            [data-testid="stChatInput"] {
+                border-top: 1px solid var(--chatdie-border);
+                background: rgba(255, 255, 255, 0.96);
+                backdrop-filter: blur(12px);
+            }
+
+            [data-testid="stChatInput"] textarea {
+                border-radius: 12px;
+                border: 1px solid var(--chatdie-border);
+                box-shadow: 0 8px 30px rgba(16, 24, 40, 0.08);
+            }
+
+            [data-testid="stFileUploader"] {
+                border-radius: 10px;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+apply_modern_theme()
+
+
+def export_conversation_to_markdown(
+    conversation: dict,
+) -> str:
+    title = conversation.get(
+        "title",
+        "Conversa",
+    )
+
+    parts = [f"# {title}\n"]
+
+    documents = conversation.get(
+        "documents",
+        [],
+    )
+
+    if documents:
+        parts.append("## Documentos anexados\n")
+
+        for document in documents:
+            parts.append(
+                f"- {document.get('name', 'Documento')}"
+            )
+
+    for message in conversation.get(
+        "messages",
+        [],
+    ):
+        role = message.get("role")
+        content = message.get("content", "")
+
+        if role == "system":
+            continue
+
+        if role == "user":
+            parts.append(
+                f"## Você\n\n{content}\n"
+            )
+
+        elif role == "assistant":
+            parts.append(
+                f"## Assistente\n\n{content}\n"
+            )
+
+    return "\n\n".join(parts)
+
+
+def sanitize_export_filename(
+    title: str,
+) -> str:
+    title = re.sub(
+        r'[<>:"/\\|?*]',
+        "_",
+        title,
+    )
+
+    title = title.strip()
+
+    return title or "conversa"
+
+
+def start_new_conversation() -> None:
+    conversation = create_conversation(
+        SYSTEM_PROMPT
+    )
+
+    conversation["documents"] = []
+
+    save_conversation(conversation)
+
+    st.session_state.conversation = (
+        conversation
+    )
+
+
+def ensure_conversation_structure(
+    conversation: dict,
+) -> dict:
+    if "documents" not in conversation:
+        conversation["documents"] = []
+
+    if "messages" not in conversation:
+        conversation["messages"] = [
+            {
+                "role": "system",
+                "content": SYSTEM_PROMPT,
+            }
+        ]
+
+    if "system_prompt" not in conversation:
+        conversation["system_prompt"] = (
+            SYSTEM_PROMPT
+        )
+
+    return conversation
+
+
+def reset_file_uploader() -> None:
+    st.session_state.uploader_version += 1
+
+
+def remove_document(
+    conversation: dict,
+    document_index: int,
+) -> None:
+    documents = conversation.get(
+        "documents",
+        [],
+    )
+
+    if 0 <= document_index < len(documents):
+        documents.pop(document_index)
+
+    conversation["documents"] = documents
+
+    save_conversation(conversation)
+
+    st.session_state.conversation = (
+        conversation
+    )
+
+    reset_file_uploader()
+
+
+def clear_all_documents(
+    conversation: dict,
+) -> None:
+    conversation["documents"] = []
+
+    save_conversation(conversation)
+
+    st.session_state.conversation = (
+        conversation
+    )
+
+    reset_file_uploader()
+
+
+def conversation_has_content(
+    conversation: dict,
+) -> bool:
+    return any(
+        message.get("role") != "system"
+        for message in conversation.get(
+            "messages",
+            [],
+        )
+    ) or bool(
+        conversation.get("documents")
+    )
+
+
+def fallback_conversation_title(
+    conversation: dict,
+) -> str:
+    first_user_message = next(
+        (
+            message.get(
+                "content",
+                "",
+            ).strip()
+            for message
+            in conversation.get(
+                "messages",
+                [],
+            )
+            if message.get("role")
+            == "user"
+            and message.get(
+                "content",
+                "",
+            ).strip()
+        ),
+        "",
+    )
+
+    if not first_user_message:
+        return "Nova conversa"
+
+    title = re.sub(
+        r"\s+",
+        " ",
+        first_user_message,
+    ).strip()
+
+    title = re.sub(
+        r"^(ol[aá]|bom dia|boa tarde|boa noite|oi|ei)[,!.\s]*",
+        "",
+        title,
+        flags=re.IGNORECASE,
+    ).strip()
+
+    return title[:50] or first_user_message[:50]
+
+
+def generate_conversation_title(
+    conversation: dict,
+    model: str,
+) -> str:
+    visible_messages = [
+        message
+        for message
+        in conversation.get(
+            "messages",
+            [],
+        )
+        if message.get("role")
+        in {
+            "user",
+            "assistant",
+        }
+    ][-6:]
+
+    if not visible_messages:
+        return "Nova conversa"
+
+    transcript = "\n".join(
+        (
+            f"{message.get('role')}: "
+            f"{message.get('content', '')[:1200]}"
+        )
+        for message in visible_messages
+    )
+
+    title_prompt = [
+        {
+            "role": "system",
+            "content": (
+                "Crie um título curto em português do Brasil "
+                "para identificar o tema desta conversa. "
+                "Use no máximo 6 palavras. "
+                "Não use aspas, ponto final nem prefixos."
+            ),
+        },
+        {
+            "role": "user",
+            "content": transcript,
+        },
+    ]
+
+    try:
+        title = complete_response(
+            messages=title_prompt,
+            model=model,
+            temperature=0.1,
+        )
+    except Exception:
+        title = fallback_conversation_title(
+            conversation
+        )
+
+    title = re.sub(
+        r"[\n\r]+",
+        " ",
+        title,
+    ).strip()
+
+    title = title.strip("\"'“”‘’. ")
+
+    return title[:60] or fallback_conversation_title(
+        conversation
+    )
+
+
+def ensure_conversation_title(
+    conversation: dict,
+    model: str | None = None,
+    force: bool = False,
+) -> None:
+    current_title = conversation.get(
+        "title",
+        "Nova conversa",
+    )
+
+    if (
+        not force
+        and current_title != "Nova conversa"
+    ):
+        return
+
+    if model:
+        conversation["title"] = (
+            generate_conversation_title(
+                conversation,
+                model,
+            )
+        )
+    else:
+        conversation["title"] = (
+            fallback_conversation_title(
+                conversation
+            )
+        )
+
+    save_conversation(conversation)
+
+
+def reset_system_prompt(
+    conversation: dict,
+) -> None:
+    conversation["system_prompt"] = SYSTEM_PROMPT
+
+    for message in conversation.get(
+        "messages",
+        [],
+    ):
+        if message.get("role") == "system":
+            message["content"] = SYSTEM_PROMPT
+            break
+    else:
+        conversation.setdefault(
+            "messages",
+            [],
+        ).insert(
+            0,
+            {
+                "role": "system",
+                "content": SYSTEM_PROMPT,
+            },
+        )
+
+    save_conversation(conversation)
+
+
+def update_system_prompt(
+    conversation: dict,
+    system_prompt: str,
+) -> None:
+    clean_prompt = system_prompt.strip()
+
+    if not clean_prompt:
+        clean_prompt = SYSTEM_PROMPT
+
+    conversation["system_prompt"] = clean_prompt
+
+    for message in conversation.get(
+        "messages",
+        [],
+    ):
+        if message.get("role") == "system":
+            message["content"] = clean_prompt
+            break
+    else:
+        conversation.setdefault(
+            "messages",
+            [],
+        ).insert(
+            0,
+            {
+                "role": "system",
+                "content": clean_prompt,
+            },
+        )
+
+    save_conversation(conversation)
+
+
+def build_messages_for_llm(
+    conversation: dict,
+) -> list[dict]:
+    messages = []
+
+    system_prompt = conversation.get(
+        "system_prompt",
+        SYSTEM_PROMPT,
+    )
+
+    messages.append(
+        {
+            "role": "system",
+            "content": system_prompt,
+        }
+    )
+
+    documents = conversation.get(
+        "documents",
+        [],
+    )
+
+    if documents:
+        document_parts = [
+            (
+                "A seguir estão os documentos anexados "
+                "a esta conversa. Use-os como fonte quando "
+                "forem relevantes para a pergunta do usuário."
+            )
+        ]
+
+        for index, document in enumerate(
+            documents,
+            start=1,
+        ):
+            document_name = document.get(
+                "name",
+                f"Documento {index}",
+            )
+
+            markdown_path = document.get(
+                "markdown_path",
+                "",
+            )
+
+            try:
+                markdown = load_markdown_document(
+                    markdown_path
+                )
+
+                document_parts.append(
+                    f"\n\n"
+                    f"===== INÍCIO DO DOCUMENTO {index}: "
+                    f"{document_name} =====\n\n"
+                    f"{markdown}\n\n"
+                    f"===== FIM DO DOCUMENTO {index}: "
+                    f"{document_name} ====="
+                )
+
+            except Exception as error:
+                document_parts.append(
+                    f"\n\n"
+                    f"Não foi possível carregar o documento "
+                    f"{document_name}: {error}"
+                )
+
+        messages.append(
+            {
+                "role": "system",
+                "content": "\n".join(
+                    document_parts
+                ),
+            }
+        )
+
+    for message in conversation.get(
+        "messages",
+        [],
+    ):
+        role = message.get("role")
+
+        if role == "system":
+            continue
+
+        messages.append(
+            {
+                "role": role,
+                "content": message.get(
+                    "content",
+                    "",
+                ),
+            }
+        )
+
+    return messages
+
+
+def calculate_context_tokens(
+    conversation: dict,
+) -> int:
+    total = 0
+
+    total += estimate_tokens(
+        conversation.get(
+            "system_prompt",
+            SYSTEM_PROMPT,
+        )
+    )
+
+    for document in conversation.get(
+        "documents",
+        [],
+    ):
+        total += document.get(
+            "tokens_estimated",
+            0,
+        )
+
+    for message in conversation.get(
+        "messages",
+        [],
+    ):
+        if message.get("role") == "system":
+            continue
+
+        total += estimate_tokens(
+            message.get(
+                "content",
+                "",
+            )
+        )
+
+    return total
+
+
+def format_token_number(
+    number: int,
+) -> str:
+    return f"{number:,}".replace(
+        ",",
+        ".",
+    )
+
+
+def render_conversation_link(
+    item: dict,
+    current_id: str,
+) -> None:
+    title = item.get(
+        "title",
+        "Sem título",
+    )
+
+    conversation_id = item["id"]
+
+    if conversation_id == current_id:
+        st.markdown(
+            (
+                "<span class='chatdie-current-link'>"
+                f"{escape(title)}"
+                "</span>"
+            ),
+            unsafe_allow_html=True,
+        )
+        return
+
+    if st.button(
+        title,
+        key=f"open_{conversation_id}",
+        type="tertiary",
+        use_container_width=True,
+    ):
+        loaded_conversation = load_conversation(
+            conversation_id
+        )
+
+        st.session_state.conversation = (
+            ensure_conversation_structure(
+                loaded_conversation
+            )
+        )
+
+        reset_file_uploader()
+        st.rerun()
+
+
+def save_title_from_state(
+    conversation_id: str,
+    title_key: str,
+) -> None:
+    loaded_conversation = ensure_conversation_structure(
+        load_conversation(conversation_id)
+    )
+
+    rename_conversation(
+        loaded_conversation,
+        st.session_state.get(
+            title_key,
+            "",
+        ),
+    )
+
+    if (
+        st.session_state.conversation.get("id")
+        == conversation_id
+    ):
+        st.session_state.conversation = (
+            loaded_conversation
+        )
+
+
+def extract_chat_submission(
+    submission,
+) -> tuple[str, list]:
+    if not submission:
+        return "", []
+
+    if isinstance(submission, str):
+        return submission, []
+
+    text = getattr(submission, "text", "")
+    files = getattr(submission, "files", [])
+
+    if isinstance(submission, dict):
+        text = submission.get("text", text)
+        files = submission.get("files", files)
+
+    return text or "", list(files or [])
+
+
+def process_uploaded_files(
+    uploaded_files: list,
+    conversation: dict,
+) -> bool:
+    files_added = False
+
+    for uploaded_file in uploaded_files:
+        already_exists = any(
+            document.get("name")
+            == uploaded_file.name
+            for document
+            in conversation.get(
+                "documents",
+                [],
+            )
+        )
+
+        if already_exists:
+            st.info(
+                f"O arquivo {uploaded_file.name} "
+                f"já está anexado a esta conversa."
+            )
+
+            continue
+
+        status = st.status(
+            f"Processando {uploaded_file.name}...",
+            expanded=True,
+        )
+
+        try:
+            saved_path = save_uploaded_file(
+                uploaded_file
+            )
+
+            (
+                markdown,
+                markdown_path,
+                from_cache,
+            ) = get_or_create_markdown(
+                saved_path
+            )
+
+            tokens = estimate_tokens(
+                markdown
+            )
+
+            conversation["documents"].append(
+                {
+                    "name": uploaded_file.name,
+                    "original_path": str(
+                        saved_path
+                    ),
+                    "markdown_path": str(
+                        markdown_path
+                    ),
+                    "tokens_estimated": tokens,
+                }
+            )
+
+            save_conversation(
+                conversation
+            )
+
+            files_added = True
+
+            source = (
+                "cache existente"
+                if from_cache
+                else "nova conversão"
+            )
+
+            status.write(
+                f"Origem: {source}."
+            )
+
+            status.write(
+                f"Tokens estimados: "
+                f"{format_token_number(tokens)}"
+            )
+
+            status.update(
+                label=(
+                    f"{uploaded_file.name} "
+                    f"carregado"
+                ),
+                state="complete",
+                expanded=False,
+            )
+
+        except Exception as error:
+            status.update(
+                label=(
+                    f"Erro ao processar "
+                    f"{uploaded_file.name}"
+                ),
+                state="error",
+                expanded=True,
+            )
+
+            status.write(
+                str(error)
+            )
+
+    if files_added:
+        st.session_state.conversation = (
+            conversation
+        )
+
+        reset_file_uploader()
+
+    return files_added
+
+
+def requested_export_extension(
+    text: str,
+) -> str:
+    text = (text or "").lower()
+
+    aliases = {
+        "docx": ["docx", "word"],
+        "pdf": ["pdf"],
+        "xlsx": ["xlsx", "excel", "planilha"],
+        "pptx": ["pptx", "powerpoint", "apresentação"],
+        "md": ["markdown", ".md"],
+        "txt": ["txt", "texto"],
+        "csv": ["csv"],
+    }
+
+    for extension, terms in aliases.items():
+        if any(term in text for term in terms):
+            return extension
+
+    return "docx"
+
+
+def should_offer_export(
+    text: str,
+) -> bool:
+    text = (text or "").lower()
+
+    export_terms = [
+        "arquivo",
+        "baixar",
+        "download",
+        "docx",
+        "pdf",
+        "xlsx",
+        "excel",
+        "planilha",
+        "pptx",
+        "powerpoint",
+        "csv",
+        "markdown",
+        ".md",
+        "txt",
+        "retorne em",
+        "gere em",
+        "salve em",
+        "em formato",
+    ]
+
+    return any(
+        term in text
+        for term in export_terms
+    )
+
+
+def previous_user_message(
+    messages: list[dict],
+    message_index: int,
+) -> str:
+    for index in range(
+        message_index - 1,
+        -1,
+        -1,
+    ):
+        message = messages[index]
+
+        if message.get("role") == "user":
+            return message.get(
+                "content",
+                "",
+            )
+
+    return ""
+
+
+def render_export_controls(
+    content: str,
+    title: str,
+    key_prefix: str,
+    requested_extension: str,
+    compact: bool = False,
+) -> None:
+    format_options = [
+        format_item["extension"]
+        for format_item in EXPORT_FORMATS
+    ]
+
+    default_index = (
+        format_options.index(requested_extension)
+        if requested_extension in format_options
+        else 0
+    )
+
+    columns = st.columns(
+        [1, 1],
+        vertical_alignment="bottom",
+    )
+
+    with columns[0]:
+        selected_extension = st.selectbox(
+            "Formato",
+            options=format_options,
+            index=default_index,
+            key=f"{key_prefix}_format",
+            label_visibility="collapsed",
+        )
+
+    format_item = next(
+        item
+        for item in EXPORT_FORMATS
+        if item["extension"] == selected_extension
+    )
+
+    with columns[1]:
+        st.download_button(
+            "Baixar",
+            data=export_content(
+                content,
+                title,
+                selected_extension,
+            ),
+            file_name=export_filename(
+                title,
+                selected_extension,
+            ),
+            mime=format_item["mime"],
+            key=f"{key_prefix}_download",
+            icon=":material/download:",
+            use_container_width=True,
+        )
+
+
+def last_assistant_message(
+    conversation: dict,
+) -> tuple[int, str] | None:
+    messages = conversation.get(
+        "messages",
+        [],
+    )
+
+    for index in range(
+        len(messages) - 1,
+        -1,
+        -1,
+    ):
+        message = messages[index]
+
+        if message.get("role") == "assistant":
+            return (
+                index,
+                message.get(
+                    "content",
+                    "",
+                ),
+            )
+
+    return None
+
+
+if "conversation" not in st.session_state:
+    start_new_conversation()
+
+if "model" not in st.session_state:
+    st.session_state.model = (
+        DEFAULT_MODEL
+    )
+
+if "temperature" not in st.session_state:
+    st.session_state.temperature = 0.2
+
+if "uploader_version" not in st.session_state:
+    st.session_state.uploader_version = 0
+
+conversation = ensure_conversation_structure(
+    st.session_state.conversation
+)
+
+st.session_state.conversation = (
+    conversation
+)
+
+
+with st.sidebar:
+    st.info(
+        "O modelo roda em GPU no ambiente autorizado. "
+        "Por isso, o Chat tem bandeira verde para uso com dados sensíveis."
+    )
+
+    if st.button(
+        "Nova conversa",
+        icon=":material/add:",
+        use_container_width=True,
+    ):
+        if conversation_has_content(
+            conversation
+        ):
+            ensure_conversation_title(
+                conversation,
+                model=st.session_state.model,
+            )
+            start_new_conversation()
+
+        reset_file_uploader()
+        st.rerun()
+
+    with st.expander(
+        "Conversas",
+        expanded=True,
+    ):
+        conversations = [
+            item
+            for item in list_conversations()
+            if item.get(
+                "message_count",
+                0,
+            )
+            > 0
+        ]
+
+        for item in conversations:
+            render_conversation_link(
+                item,
+                conversation["id"],
+            )
+
+    st.subheader("Conversa atual")
+
+    title_key = f"title_{conversation['id']}"
+
+    new_title = st.text_input(
+        "Título",
+        value=conversation.get(
+            "title",
+            "Nova conversa",
+        ),
+        key=title_key,
+        on_change=save_title_from_state,
+        args=(
+            conversation["id"],
+            title_key,
+        ),
+    )
+
+    if st.button(
+        "Excluir conversa",
+        icon=":material/delete:",
+        use_container_width=True,
+    ):
+        delete_conversation(
+            conversation["id"]
+        )
+
+        start_new_conversation()
+        reset_file_uploader()
+
+        st.rerun()
+
+    st.subheader("Downloads")
+
+    latest_assistant = last_assistant_message(
+        conversation
+    )
+
+    if latest_assistant:
+        latest_index, latest_content = latest_assistant
+
+        st.caption("Última resposta")
+
+        prompt_for_format = previous_user_message(
+            conversation.get(
+                "messages",
+                [],
+            ),
+            latest_index,
+        )
+
+        render_export_controls(
+            content=latest_content,
+            title=(
+                f"ultima_resposta_"
+                f"{conversation['id']}"
+            ),
+            key_prefix=(
+                f"sidebar_last_"
+                f"{conversation['id']}_"
+                f"{latest_index}"
+            ),
+            requested_extension=(
+                requested_export_extension(
+                    prompt_for_format
+                )
+            ),
+        )
+    else:
+        st.caption(
+            "A última resposta aparecerá aqui."
+        )
+
+    export_markdown = (
+        export_conversation_to_markdown(
+            conversation
+        )
+    )
+
+    export_name = sanitize_export_filename(
+        conversation.get(
+            "title",
+            "conversa",
+        )
+    )
+
+    st.caption("Conversa inteira")
+
+    st.download_button(
+        "Baixar conversa",
+        data=export_markdown,
+        file_name=f"{export_name}.md",
+        mime="text/markdown",
+        icon=":material/download:",
+        use_container_width=True,
+    )
+
+    st.divider()
+
+    st.subheader("Documentos")
+
+    documents = conversation.get(
+        "documents",
+        [],
+    )
+
+    if documents:
+        for index, document in enumerate(
+            documents
+        ):
+            document_name = document.get(
+                "name",
+                "Documento",
+            )
+
+            document_tokens = document.get(
+                "tokens_estimated",
+                0,
+            )
+
+            column_info, column_remove = (
+                st.columns(
+                    [5, 1],
+                    vertical_alignment="center",
+                )
+            )
+
+            with column_info:
+                st.caption(
+                    f"**{document_name}**\n\n"
+                    f"{format_token_number(document_tokens)} "
+                    f"tokens estimados"
+                )
+
+            with column_remove:
+                if st.button(
+                    "X",
+                    key=(
+                        f"remove_document_"
+                        f"{conversation['id']}_"
+                        f"{index}"
+                    ),
+                    help=(
+                        f"Remover {document_name}"
+                    ),
+                ):
+                    remove_document(
+                        conversation,
+                        index,
+                    )
+
+                    st.rerun()
+
+        if st.button(
+            "Remover todos os documentos",
+            icon=":material/delete_sweep:",
+            use_container_width=True,
+            type="secondary",
+        ):
+            clear_all_documents(
+                conversation
+            )
+
+            st.rerun()
+
+    else:
+        st.caption(
+            "Nenhum documento anexado."
+        )
+
+    context_tokens = (
+        calculate_context_tokens(
+            conversation
+        )
+    )
+
+    context_percentage = min(
+        context_tokens
+        / MAX_CONTEXT_TOKENS,
+        1.0,
+    )
+
+    st.progress(
+        context_percentage
+    )
+
+    st.caption(
+        f"Contexto estimado: "
+        f"{format_token_number(context_tokens)} / "
+        f"{format_token_number(MAX_CONTEXT_TOKENS)} tokens"
+    )
+
+    if context_percentage >= 0.9:
+        st.warning(
+            "O contexto está próximo do limite "
+            "máximo do modelo."
+        )
+
+    elif context_percentage >= 0.75:
+        st.info(
+            "O contexto já utiliza mais de 75% "
+            "do limite disponível."
+        )
+
+    st.divider()
+
+    st.subheader("Configurações")
+
+    st.session_state.model = st.text_input(
+        "Modelo",
+        value=st.session_state.model,
+    )
+
+    st.session_state.temperature = st.slider(
+        "Temperatura",
+        min_value=0.0,
+        max_value=1.0,
+        value=st.session_state.temperature,
+        step=0.1,
+    )
+
+    st.subheader("Prompt")
+
+    prompt_key = f"system_prompt_{conversation['id']}"
+
+    edited_system_prompt = st.text_area(
+        "Prompt do sistema",
+        value=conversation.get(
+            "system_prompt",
+            SYSTEM_PROMPT,
+        ),
+        key=prompt_key,
+        height=180,
+    )
+
+    prompt_columns = st.columns(2)
+
+    with prompt_columns[0]:
+        if st.button(
+            "Salvar prompt",
+            icon=":material/save:",
+            use_container_width=True,
+        ):
+            update_system_prompt(
+                conversation,
+                edited_system_prompt,
+            )
+
+            st.session_state.conversation = (
+                conversation
+            )
+
+            st.rerun()
+
+    with prompt_columns[1]:
+        if st.button(
+            "Restaurar",
+            icon=":material/refresh:",
+            use_container_width=True,
+        ):
+            reset_system_prompt(
+                conversation
+            )
+
+            st.session_state.conversation = (
+                conversation
+            )
+
+            st.rerun()
+
+
+st.title(
+    conversation.get(
+        "title",
+        "Chat DIE",
+    )
+)
+
+st.markdown(
+    (
+        "<div class='chatdie-subtitle'>"
+        "Converse normalmente ou anexe documentos pela caixa de mensagem."
+        "</div>"
+    ),
+    unsafe_allow_html=True,
+)
+
+
+conversation_messages = conversation.get(
+    "messages",
+    [],
+)
+
+for message_index, message in enumerate(
+    conversation_messages
+):
+    if message.get("role") == "system":
+        continue
+
+    role = message.get(
+        "role",
+        "assistant",
+    )
+
+    avatar = (
+        ":material/person:"
+        if role == "user"
+        else ":material/smart_toy:"
+    )
+
+    with st.chat_message(
+        role,
+        avatar=avatar,
+    ):
+        st.markdown(
+            message.get(
+                "content",
+                "",
+            )
+        )
+
+
+chat_submission = st.chat_input(
+    "Digite sua mensagem...",
+    accept_file="multiple",
+    file_type=DOCUMENT_FILE_TYPES,
+    key=(
+        f"chat_input_"
+        f"{conversation['id']}_"
+        f"{st.session_state.uploader_version}"
+    ),
+)
+
+prompt, uploaded_files = extract_chat_submission(
+    chat_submission
+)
+
+if uploaded_files:
+    files_added = process_uploaded_files(
+        uploaded_files,
+        conversation,
+    )
+
+    if files_added and not prompt.strip():
+        st.rerun()
+
+
+if prompt.strip():
+    prompt = prompt.strip()
+
+    conversation["messages"].append(
+        {
+            "role": "user",
+            "content": prompt,
+        }
+    )
+
+    save_conversation(
+        conversation
+    )
+
+    with st.chat_message(
+        "user",
+        avatar=":material/person:",
+    ):
+        st.markdown(prompt)
+
+    messages_for_llm = (
+        build_messages_for_llm(
+            conversation
+        )
+    )
+
+    with st.chat_message(
+        "assistant",
+        avatar=":material/smart_toy:",
+    ):
+        placeholder = st.empty()
+        response_text = ""
+        placeholder.markdown(
+            "_Processando pergunta..._"
+        )
+
+        try:
+            for delta in stream_response(
+                messages=messages_for_llm,
+                model=(
+                    st.session_state.model
+                ),
+                temperature=(
+                    st.session_state.temperature
+                ),
+            ):
+                response_text += delta
+
+                placeholder.markdown(
+                    response_text + "|"
+                )
+
+            placeholder.markdown(
+                response_text
+            )
+
+        except Exception as error:
+            response_text = (
+                "Erro ao chamar o modelo: "
+                f"{error}"
+            )
+
+            placeholder.error(
+                response_text
+            )
+
+    conversation["messages"].append(
+        {
+            "role": "assistant",
+            "content": response_text,
+        }
+    )
+
+    ensure_conversation_title(
+        conversation,
+        model=st.session_state.model,
+    )
+
+    save_conversation(
+        conversation
+    )
+
+    st.session_state.conversation = (
+        conversation
+    )
+
+    st.rerun()

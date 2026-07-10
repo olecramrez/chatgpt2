@@ -1,0 +1,11 @@
+streamlit
+openai
+pymupdf
+pytesseract
+pillow
+python-docx
+python-pptx
+pandas
+openpyxl
+tabulate
+tiktoken
