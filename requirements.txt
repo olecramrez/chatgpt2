@@ -1,7 +1,6 @@
 streamlit
 openai
 requests
-python-dotenv
 pymupdf
 pytesseract
 pillow

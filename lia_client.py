@@ -3,9 +3,8 @@ import os
 import time
 
 import requests
-from dotenv import load_dotenv
 
-from config import PROJECT_ENV, USER_ENV
+from config import load_chatdie_env
 
 # =====================================================
 # CONFIG DE AMBIENTE (CARREGADA EM TEMPO DE USO)
@@ -34,12 +33,7 @@ class ContentFilterError(LIAClientError):
 
 def _load_runtime_config():
 
-    if USER_ENV.exists():
-        load_dotenv(USER_ENV, override=True)
-    elif PROJECT_ENV.exists():
-        load_dotenv(PROJECT_ENV, override=True)
-    else:
-        load_dotenv(override=True)
+    load_chatdie_env()
 
     api_key = (os.getenv("LIA_API_KEY") or "").strip()
 

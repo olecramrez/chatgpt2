@@ -1,19 +1,38 @@
 import os
 from pathlib import Path
 
-from dotenv import load_dotenv
-
 
 ROOT_DIR = Path(__file__).resolve().parent
 PROJECT_ENV = ROOT_DIR / ".env"
 USER_ENV = Path.home() / ".chatdie.env"
 
-if USER_ENV.exists():
-    load_dotenv(USER_ENV, override=True)
-elif PROJECT_ENV.exists():
-    load_dotenv(PROJECT_ENV, override=True)
-else:
-    load_dotenv(override=True)
+
+def load_env_file(env_path: Path, override: bool = True) -> None:
+    if not env_path.exists():
+        return
+
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+
+        if key and (override or key not in os.environ):
+            os.environ[key] = value
+
+
+def load_chatdie_env() -> None:
+    if USER_ENV.exists():
+        load_env_file(USER_ENV, override=True)
+    else:
+        load_env_file(PROJECT_ENV, override=True)
+
+
+load_chatdie_env()
 
 BASE_URL = os.getenv(
     "OPENAI_BASE_URL",
