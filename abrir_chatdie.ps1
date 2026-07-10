@@ -2,7 +2,7 @@ $ProjectDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Python = Join-Path $ProjectDir ".venv\Scripts\python.exe"
 $Log = Join-Path $ProjectDir "streamlit.log"
 $ErrLog = Join-Path $ProjectDir "streamlit.err.log"
-$Port = 8501
+$Port = 8502
 
 Add-Type -AssemblyName System.Windows.Forms
 

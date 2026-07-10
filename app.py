@@ -40,6 +40,13 @@ SYSTEM_PROMPT = (
     "da forma mais limpa possível; o aplicativo cuidará da geração do arquivo."
 )
 
+MODEL_OPTIONS = [
+    "gpt-4.1",
+    "gpt-5.3-chat",
+    "gpt-5.4",
+    "deepseek-ai/DeepSeek-V4-Flash",
+]
+
 DOCUMENT_FILE_TYPES = [
     "pdf",
     "docx",
@@ -1178,11 +1185,6 @@ st.session_state.conversation = (
 
 
 with st.sidebar:
-    st.info(
-        "O modelo roda em GPU no ambiente autorizado. "
-        "Por isso, o Chat tem bandeira verde para uso com dados sensíveis."
-    )
-
     if st.button(
         "Nova conversa",
         icon=":material/add:",
@@ -1428,10 +1430,22 @@ with st.sidebar:
 
     st.subheader("Configurações")
 
-    st.session_state.model = st.text_input(
+    model_options = list(MODEL_OPTIONS)
+
+    if st.session_state.model not in model_options:
+        model_options.append(st.session_state.model)
+
+    st.session_state.model = st.selectbox(
         "Modelo",
-        value=st.session_state.model,
+        options=model_options,
+        index=model_options.index(st.session_state.model),
     )
+
+    if st.session_state.model == "deepseek-ai/DeepSeek-V4-Flash":
+        st.info(
+            "O modelo roda em GPU no ambiente autorizado. "
+            "Por isso, o Chat tem bandeira verde para uso com dados sensíveis."
+        )
 
     st.session_state.temperature = st.slider(
         "Temperatura",
