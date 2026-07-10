@@ -1185,6 +1185,25 @@ st.session_state.conversation = (
 
 
 with st.sidebar:
+    top_model_options = list(MODEL_OPTIONS)
+
+    if st.session_state.model not in top_model_options:
+        top_model_options.append(st.session_state.model)
+
+    st.session_state.model = st.selectbox(
+        "Modelo",
+        options=top_model_options,
+        index=top_model_options.index(st.session_state.model),
+    )
+
+    if st.session_state.model in {"deepseek-ai/DeepSeek-V4-Flash"}:
+        st.info(
+            "O modelo roda em GPU no ambiente autorizado. "
+            "Por isso, o Chat tem bandeira verde para uso com dados sensiveis."
+        )
+
+    st.divider()
+
     if st.button(
         "Nova conversa",
         icon=":material/add:",
@@ -1429,23 +1448,6 @@ with st.sidebar:
     st.divider()
 
     st.subheader("Configurações")
-
-    model_options = list(MODEL_OPTIONS)
-
-    if st.session_state.model not in model_options:
-        model_options.append(st.session_state.model)
-
-    st.session_state.model = st.selectbox(
-        "Modelo",
-        options=model_options,
-        index=model_options.index(st.session_state.model),
-    )
-
-    if st.session_state.model == "deepseek-ai/DeepSeek-V4-Flash":
-        st.info(
-            "O modelo roda em GPU no ambiente autorizado. "
-            "Por isso, o Chat tem bandeira verde para uso com dados sensíveis."
-        )
 
     st.session_state.temperature = st.slider(
         "Temperatura",
