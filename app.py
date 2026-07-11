@@ -1,9 +1,12 @@
 import re
 from datetime import datetime
 from html import escape
+from pathlib import Path
 
 import streamlit as st
 
+from analysis_mode.analysis_service import BatchAnalysisService
+from analysis_mode.models import AnalysisConfig
 from config import (
     DEFAULT_MODEL,
     MAX_CONTEXT_TOKENS,
@@ -1192,6 +1195,403 @@ def last_assistant_message(
     return None
 
 
+def format_analysis_status(status: str) -> str:
+    labels = {
+        "pending": "pendente",
+        "running": "em execucao",
+        "partial": "parcial",
+        "completed": "concluida",
+        "failed": "falhou",
+        "cancelled": "cancelada",
+    }
+    return labels.get(status, status or "pendente")
+
+
+def analysis_config_from_manifest(manifest: dict) -> AnalysisConfig:
+    return AnalysisConfig(
+        model=manifest.get("model", st.session_state.model),
+        model_context_limit=int(manifest.get("model_context_limit", 500_000)),
+        target_batch_tokens=int(manifest.get("target_batch_tokens", 250_000)),
+        max_output_tokens=int(manifest.get("max_output_tokens", 40_000)),
+        safety_margin_tokens=int(manifest.get("safety_margin_tokens", 60_000)),
+        max_batches=int(manifest.get("total_batches", manifest.get("max_batches", 10))),
+        overlap_tokens=int(manifest.get("overlap_tokens", 2_000)),
+        temperature=manifest.get("temperature", st.session_state.temperature),
+    )
+
+
+def render_analysis_downloads(analysis_dir: Path, manifest: dict) -> None:
+    final_path = analysis_dir / "resposta_final.md"
+    manifest_path = analysis_dir / "manifest.json"
+    log_path = analysis_dir / "logs" / "execution.log"
+
+    if final_path.exists():
+        final_text = final_path.read_text(encoding="utf-8")
+        st.markdown(final_text)
+        st.download_button(
+            "Baixar resposta final",
+            data=final_text,
+            file_name="resposta_final.md",
+            mime="text/markdown",
+            icon=":material/download:",
+            use_container_width=True,
+        )
+
+    if manifest_path.exists():
+        st.download_button(
+            "Baixar manifest.json",
+            data=manifest_path.read_text(encoding="utf-8"),
+            file_name="manifest.json",
+            mime="application/json",
+            icon=":material/download:",
+            use_container_width=True,
+        )
+
+    if log_path.exists():
+        st.download_button(
+            "Baixar logs",
+            data=log_path.read_text(encoding="utf-8"),
+            file_name="execution.log",
+            mime="text/plain",
+            icon=":material/download:",
+            use_container_width=True,
+        )
+
+    service = BatchAnalysisService()
+    package_path = service.package_analysis(analysis_dir)
+    st.download_button(
+        "Baixar pacote completo",
+        data=package_path.read_bytes(),
+        file_name=f"{manifest.get('analysis_id', 'analise')}.zip",
+        mime="application/zip",
+        icon=":material/archive:",
+        use_container_width=True,
+    )
+
+
+def render_analysis_history(service: BatchAnalysisService) -> None:
+    st.subheader("Analises anteriores")
+    analyses = service.list_analyses()
+
+    if not analyses:
+        st.caption("Nenhuma analise anterior encontrada.")
+        return
+
+    for item in analyses[:12]:
+        title = item.get("source_file", "chunks.jsonl")
+        status = format_analysis_status(item.get("status", "pending"))
+        created_at = item.get("created_at", "")
+        completed = len(item.get("completed_batches", []))
+        total = item.get("total_batches", 0)
+
+        with st.expander(f"{created_at} - {title} - {status}"):
+            st.caption(
+                f"Modelo: {item.get('model', '')}\n\n"
+                f"Lotes: {completed}/{total}\n\n"
+                f"Tarefa: {str(item.get('user_instruction', ''))[:240]}"
+            )
+            if st.button(
+                "Abrir / continuar",
+                key=f"open_analysis_{item.get('analysis_id')}",
+                icon=":material/folder_open:",
+                use_container_width=True,
+            ):
+                st.session_state.selected_analysis_dir = item["_path"]
+                st.rerun()
+
+
+def render_batch_analysis_page() -> None:
+    service = BatchAnalysisService()
+
+    st.title("Analise integral por lotes")
+    st.markdown(
+        "Processa todos os chunks validos, salva resultados parciais em Markdown "
+        "e consolida uma resposta final rastreavel."
+    )
+
+    with st.sidebar:
+        st.divider()
+        render_analysis_history(service)
+
+    selected_dir = st.session_state.get("selected_analysis_dir")
+    if selected_dir:
+        analysis_dir = Path(selected_dir)
+        manifest_path = analysis_dir / "manifest.json"
+
+        if manifest_path.exists():
+            manifest = service.list_analyses()
+            current = next(
+                (
+                    item
+                    for item in manifest
+                    if item.get("_path") == str(analysis_dir)
+                ),
+                {},
+            )
+            st.subheader("Analise selecionada")
+            st.write(f"Arquivo: {current.get('source_file', '')}")
+            st.write(
+                f"Status: {format_analysis_status(current.get('status', 'pending'))}"
+            )
+            st.write(
+                f"Lotes concluidos: {len(current.get('completed_batches', []))} "
+                f"de {current.get('total_batches', 0)}"
+            )
+
+            columns = st.columns(3)
+            config = analysis_config_from_manifest(current)
+
+            with columns[0]:
+                if st.button(
+                    "Continuar analise",
+                    icon=":material/play_arrow:",
+                    use_container_width=True,
+                    disabled=current.get("status") == "completed",
+                ):
+                    with st.status("Executando lotes pendentes...", expanded=True):
+                        try:
+                            updated = service.run_analysis(analysis_dir, config)
+                            st.session_state.selected_analysis_dir = str(analysis_dir)
+                            st.success(
+                                "Analise atualizada: "
+                                f"{format_analysis_status(updated.get('status', ''))}"
+                            )
+                        except Exception as error:
+                            st.error(f"Erro na analise: {error}")
+                    st.rerun()
+
+            with columns[1]:
+                if st.button(
+                    "Reprocessar consolidacao",
+                    icon=":material/refresh:",
+                    use_container_width=True,
+                    disabled=bool(current.get("pending_batches")),
+                ):
+                    with st.status("Consolidando novamente...", expanded=True):
+                        try:
+                            service.consolidate(analysis_dir, config)
+                            st.success("Consolidacao concluida.")
+                        except Exception as error:
+                            st.error(f"Erro na consolidacao: {error}")
+                    st.rerun()
+
+            with columns[2]:
+                if st.button(
+                    "Fechar analise",
+                    icon=":material/close:",
+                    use_container_width=True,
+                ):
+                    st.session_state.selected_analysis_dir = None
+                    st.rerun()
+
+            render_analysis_downloads(analysis_dir, current)
+            st.divider()
+
+    uploaded_file = st.file_uploader(
+        "Arquivo principal chunks.jsonl",
+        type=["jsonl"],
+        accept_multiple_files=False,
+    )
+
+    user_instruction = st.text_area(
+        "O que voce deseja analisar?",
+        height=160,
+        placeholder=(
+            "Ex.: Analise integralmente o processo e identifique riscos, "
+            "inconsistencias, lacunas documentais e possiveis descumprimentos."
+        ),
+    )
+
+    with st.expander("Exemplos de instrucao"):
+        st.markdown(
+            "- Analise integralmente o processo e identifique fragilidades na instrucao processual.\n"
+            "- Identifique riscos, inconsistencias, lacunas documentais e possiveis descumprimentos normativos.\n"
+            "- Elabore uma analise tecnica do processo, preservando as referencias documentais."
+        )
+
+    st.subheader("Configuracao")
+
+    basic_cols = st.columns(4)
+    with basic_cols[0]:
+        model = st.selectbox(
+            "Modelo",
+            options=MODEL_OPTIONS,
+            index=(
+                MODEL_OPTIONS.index(st.session_state.model)
+                if st.session_state.model in MODEL_OPTIONS
+                else 0
+            ),
+        )
+    with basic_cols[1]:
+        target_batch_tokens = st.number_input(
+            "Tokens por lote",
+            min_value=50_000,
+            max_value=400_000,
+            value=250_000,
+            step=25_000,
+        )
+    with basic_cols[2]:
+        max_batches = st.number_input(
+            "Maximo de lotes",
+            min_value=1,
+            max_value=10,
+            value=10,
+            step=1,
+        )
+    with basic_cols[3]:
+        use_overlap = st.checkbox("Sobreposicao", value=True)
+
+    advanced = st.checkbox("Usar configuracao avancada", value=False)
+    if advanced:
+        adv_cols = st.columns(4)
+        with adv_cols[0]:
+            model_context_limit = st.number_input(
+                "Limite de contexto",
+                min_value=100_000,
+                max_value=1_000_000,
+                value=500_000,
+                step=25_000,
+            )
+        with adv_cols[1]:
+            max_output_tokens = st.number_input(
+                "Max. saida",
+                min_value=4_000,
+                max_value=100_000,
+                value=40_000,
+                step=4_000,
+            )
+        with adv_cols[2]:
+            safety_margin_tokens = st.number_input(
+                "Margem seguranca",
+                min_value=10_000,
+                max_value=150_000,
+                value=60_000,
+                step=10_000,
+            )
+        with adv_cols[3]:
+            temperature = st.number_input(
+                "Temperatura",
+                min_value=0.0,
+                max_value=1.0,
+                value=float(st.session_state.temperature),
+                step=0.1,
+            )
+    else:
+        model_context_limit = 500_000
+        max_output_tokens = 40_000
+        safety_margin_tokens = 60_000
+        temperature = st.session_state.temperature
+
+    overlap_tokens = (
+        st.number_input(
+            "Tokens de sobreposicao",
+            min_value=0,
+            max_value=20_000,
+            value=2_000 if use_overlap else 0,
+            step=500,
+            disabled=not use_overlap,
+        )
+        if use_overlap
+        else 0
+    )
+
+    config = AnalysisConfig(
+        model=model,
+        model_context_limit=int(model_context_limit),
+        target_batch_tokens=int(target_batch_tokens),
+        max_output_tokens=int(max_output_tokens),
+        safety_margin_tokens=int(safety_margin_tokens),
+        max_batches=int(max_batches),
+        overlap_tokens=int(overlap_tokens),
+        temperature=float(temperature) if temperature is not None else None,
+    )
+
+    if not uploaded_file:
+        st.info("Carregue um arquivo chunks.jsonl para pre-visualizar os lotes.")
+        return
+
+    content = uploaded_file.getvalue()
+
+    try:
+        validation = service.validate_input(content)
+        batches, prompt_tokens, effective_limit = service.prepare_batches(
+            validation.chunks,
+            config,
+            user_instruction or "Analise integralmente o conteudo documental.",
+        )
+    except Exception as error:
+        st.error(f"Nao foi possivel preparar a analise: {error}")
+        return
+
+    total_chars = sum(len(chunk.texto) for chunk in validation.chunks)
+    total_tokens = sum(count for count in [sum(batch.estimated_tokens for batch in batches)])
+
+    metric_cols = st.columns(6)
+    metric_cols[0].metric("Linhas", validation.raw_line_count)
+    metric_cols[1].metric("Chunks validos", len(validation.chunks))
+    metric_cols[2].metric("Documentos", len({chunk.document_id for chunk in validation.chunks}))
+    metric_cols[3].metric("Caracteres", f"{total_chars:,}".replace(",", "."))
+    metric_cols[4].metric("Tokens estimados", f"{total_tokens:,}".replace(",", "."))
+    metric_cols[5].metric("Lotes", len(batches))
+
+    if validation.issues:
+        with st.expander(
+            f"Problemas de validacao ({len(validation.issues)})",
+            expanded=validation.invalid_count > 0,
+        ):
+            for issue in validation.issues[:100]:
+                st.caption(
+                    f"Linha {issue.line_number}: {issue.level} | "
+                    f"{issue.code} | {issue.message}"
+                )
+            if len(validation.issues) > 100:
+                st.caption("Exibindo os primeiros 100 problemas.")
+
+    st.subheader("Pre-visualizacao dos lotes")
+    st.caption(
+        f"Tokens do prompt fixo: {format_token_number(prompt_tokens)} | "
+        f"Limite efetivo por lote: {format_token_number(effective_limit)}"
+    )
+
+    for batch in batches:
+        with st.expander(
+            f"Lote {batch.batch_id}: "
+            f"{format_token_number(batch.estimated_tokens)} tokens, "
+            f"{len(batch.chunks)} chunks"
+        ):
+            st.write(f"Primeiro chunk: {batch.first_chunk_id}")
+            st.write(f"Ultimo chunk: {batch.last_chunk_id}")
+            st.write("Documentos: " + ", ".join(batch.documents[:20]))
+
+    can_start = bool(user_instruction.strip()) and validation.chunks
+    if st.button(
+        "Iniciar analise integral",
+        icon=":material/play_arrow:",
+        type="primary",
+        use_container_width=True,
+        disabled=not can_start,
+    ):
+        with st.status("Criando analise e executando lotes...", expanded=True):
+            try:
+                analysis_dir, manifest = service.create_analysis(
+                    content=content,
+                    filename=uploaded_file.name,
+                    user_instruction=user_instruction.strip(),
+                    config=config,
+                    reuse_compatible=True,
+                )
+                st.write(f"Analise: {manifest.get('analysis_id')}")
+                updated = service.run_analysis(analysis_dir, config)
+                st.session_state.selected_analysis_dir = str(analysis_dir)
+                st.success(
+                    "Analise finalizada: "
+                    f"{format_analysis_status(updated.get('status', ''))}"
+                )
+            except Exception as error:
+                st.error(f"Erro na execucao: {error}")
+        st.rerun()
+
+
 if "conversation" not in st.session_state:
     start_new_conversation()
 
@@ -1213,6 +1613,27 @@ conversation = ensure_conversation_structure(
 st.session_state.conversation = (
     conversation
 )
+
+if "app_mode" not in st.session_state:
+    st.session_state.app_mode = "Conversa"
+
+with st.sidebar:
+    st.session_state.app_mode = st.radio(
+        "Modo",
+        options=[
+            "Conversa",
+            "Analise integral por lotes",
+        ],
+        index=(
+            1
+            if st.session_state.app_mode == "Analise integral por lotes"
+            else 0
+        ),
+    )
+
+if st.session_state.app_mode == "Analise integral por lotes":
+    render_batch_analysis_page()
+    st.stop()
 
 
 with st.sidebar:

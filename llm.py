@@ -20,7 +20,7 @@ def get_openai_compatible_client():
     )
 
 
-def stream_response(messages, model, temperature=0.2):
+def stream_response(messages, model, temperature=0.2, timeout=None):
     if is_deepseek_model(model):
         client = get_openai_compatible_client()
 
@@ -29,6 +29,7 @@ def stream_response(messages, model, temperature=0.2):
             messages=messages,
             temperature=temperature,
             stream=True,
+            timeout=timeout,
         )
 
         for chunk in response:
@@ -48,7 +49,13 @@ def stream_response(messages, model, temperature=0.2):
         yield response
 
 
-def complete_response(messages, model, temperature=0.2):
+def complete_response(
+    messages,
+    model,
+    temperature=0.2,
+    timeout=None,
+    max_retries=None,
+):
     if is_deepseek_model(model):
         client = get_openai_compatible_client()
 
@@ -57,12 +64,20 @@ def complete_response(messages, model, temperature=0.2):
             messages=messages,
             temperature=temperature,
             stream=False,
+            timeout=timeout,
         )
 
         return response.choices[0].message.content or ""
+
+    kwargs = {}
+    if timeout is not None:
+        kwargs["timeout_seconds"] = timeout
+    if max_retries is not None:
+        kwargs["max_retries"] = max_retries
 
     return chat_completion(
         messages=messages,
         llm_model=model,
         temperature=temperature,
+        **kwargs,
     )

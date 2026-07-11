@@ -215,6 +215,7 @@ def chat_completion(
     llm_model=None,
     api_version=None,
     allow_only_entraid=None,
+    timeout_seconds=120,
 ):
 
     cfg = _load_runtime_config()
@@ -244,7 +245,7 @@ def chat_completion(
                 url,
                 headers=cfg["headers"],
                 json=body,
-                timeout=120,
+                timeout=timeout_seconds,
             )
 
             if response.status_code == 200:
