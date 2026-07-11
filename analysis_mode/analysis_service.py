@@ -227,6 +227,7 @@ class BatchAnalysisService:
         analysis_dir: Path,
         config: AnalysisConfig,
         reprocess_batch_id: int | None = None,
+        progress_callback=None,
     ) -> dict:
         manifest_path = analysis_dir / "manifest.json"
         manifest = read_manifest(manifest_path)
@@ -250,6 +251,13 @@ class BatchAnalysisService:
                 archive_existing_partial(analysis_dir, batch.batch_id)
                 completed.discard(batch.batch_id)
 
+            if progress_callback:
+                progress_callback(
+                    "batch_started",
+                    batch.batch_id,
+                    len(batches),
+                    f"Lote {batch.batch_id} de {len(batches)} iniciado.",
+                )
             append_log(analysis_dir, f"Lote {batch.batch_id} iniciado")
             try:
                 result = analyze_batch(
@@ -276,6 +284,13 @@ class BatchAnalysisService:
                 completed.add(batch.batch_id)
                 failed.discard(batch.batch_id)
                 append_log(analysis_dir, f"Lote {batch.batch_id} concluido")
+                if progress_callback:
+                    progress_callback(
+                        "batch_completed",
+                        batch.batch_id,
+                        len(batches),
+                        f"Lote {batch.batch_id} de {len(batches)} concluido.",
+                    )
             except Exception as exc:
                 failed.add(batch.batch_id)
                 append_log(analysis_dir, f"Lote {batch.batch_id} falhou: {exc}")
@@ -363,6 +378,36 @@ class BatchAnalysisService:
         if manifest.get("pending_batches"):
             return manifest
         return self.consolidate(analysis_dir, config)
+
+    def run_analysis_with_progress(
+        self,
+        analysis_dir: Path,
+        config: AnalysisConfig,
+        progress_callback=None,
+    ) -> dict:
+        manifest = self.run_pending_batches(
+            analysis_dir,
+            config,
+            progress_callback=progress_callback,
+        )
+        if manifest.get("pending_batches"):
+            return manifest
+        if progress_callback:
+            progress_callback(
+                "consolidation_started",
+                0,
+                int(manifest.get("total_batches", 0)),
+                "Consolidacao final iniciada.",
+            )
+        result = self.consolidate(analysis_dir, config)
+        if progress_callback:
+            progress_callback(
+                "consolidation_completed",
+                0,
+                int(result.get("total_batches", 0)),
+                "Consolidacao final concluida.",
+            )
+        return result
 
     def list_analyses(self) -> list[dict]:
         items: list[dict] = []

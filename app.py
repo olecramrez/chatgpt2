@@ -1620,8 +1620,20 @@ def render_batch_analysis_page() -> None:
                     disabled=current.get("status") == "completed",
                 ):
                     with st.status("Executando lotes pendentes...", expanded=True):
+                        progress_bar = st.progress(0)
                         try:
-                            updated = service.run_analysis(analysis_dir, config)
+                            def update_progress(event, batch_id, total_batches, message):
+                                st.write(message)
+                                if total_batches and event.startswith("batch_"):
+                                    progress_bar.progress(
+                                        min(batch_id / total_batches, 1.0)
+                                    )
+
+                            updated = service.run_analysis_with_progress(
+                                analysis_dir,
+                                config,
+                                progress_callback=update_progress,
+                            )
                             st.session_state.selected_analysis_dir = str(analysis_dir)
                             st.success(
                                 "Analise atualizada: "
@@ -1808,12 +1820,25 @@ def render_batch_analysis_page() -> None:
     content = uploaded_file.getvalue()
 
     try:
-        validation = service.validate_input(content)
-        batches, prompt_tokens, effective_limit = service.prepare_batches(
-            validation.chunks,
-            config,
-            user_instruction or "Analise integralmente o conteudo documental.",
-        )
+        with st.status("Preparando arquivo para analise...", expanded=True) as status:
+            st.write("Lendo arquivo enviado...")
+            st.write("Validando JSONL e normalizando chunks...")
+            validation = service.validate_input(content)
+            st.write(
+                f"Chunks validos encontrados: {len(validation.chunks)}. "
+                "Calculando lotes por tokens..."
+            )
+            batches, prompt_tokens, effective_limit = service.prepare_batches(
+                validation.chunks,
+                config,
+                user_instruction or "Analise integralmente o conteudo documental.",
+            )
+            st.write(f"Preview pronto: {len(batches)} lotes.")
+            status.update(
+                label="Arquivo preparado para analise.",
+                state="complete",
+                expanded=False,
+            )
     except Exception as error:
         st.error(f"Nao foi possivel preparar a analise: {error}")
         st.info(
@@ -1874,6 +1899,7 @@ def render_batch_analysis_page() -> None:
         disabled=not can_start,
     ):
         with st.status("Criando analise e executando lotes...", expanded=True):
+            progress_bar = st.progress(0)
             try:
                 analysis_dir, manifest = service.create_analysis(
                     content=content,
@@ -1883,7 +1909,17 @@ def render_batch_analysis_page() -> None:
                     reuse_compatible=True,
                 )
                 st.write(f"Analise: {manifest.get('analysis_id')}")
-                updated = service.run_analysis(analysis_dir, config)
+
+                def update_progress(event, batch_id, total_batches, message):
+                    st.write(message)
+                    if total_batches and event.startswith("batch_"):
+                        progress_bar.progress(min(batch_id / total_batches, 1.0))
+
+                updated = service.run_analysis_with_progress(
+                    analysis_dir,
+                    config,
+                    progress_callback=update_progress,
+                )
                 st.session_state.selected_analysis_dir = str(analysis_dir)
                 st.success(
                     "Analise finalizada: "
