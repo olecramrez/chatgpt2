@@ -18,10 +18,6 @@ def ensure_analysis_dirs(analysis_dir: Path) -> None:
         "partial_results/versions",
         "logs",
         "consolidations",
-        "chat",
-        "extra_documents",
-        "extra_documents/files",
-        "extra_documents/markdown",
     ]:
         (analysis_dir / relative).mkdir(parents=True, exist_ok=True)
 
@@ -123,3 +119,4 @@ def make_zip(source_dir: Path, output_path: Path) -> Path:
             archive.write(path, path.relative_to(source_dir))
 
     return output_path
+
