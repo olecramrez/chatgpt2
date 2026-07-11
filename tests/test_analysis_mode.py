@@ -1,6 +1,7 @@
 import json
 
 from analysis_mode.batch_manager import build_batches
+from analysis_mode.analysis_service import BatchAnalysisService
 from analysis_mode.jsonl_loader import load_jsonl_bytes
 from analysis_mode.manifest_manager import atomic_write_json, read_manifest
 from analysis_mode.models import NormalizedChunk
@@ -93,3 +94,36 @@ def test_atomic_manifest_write(tmp_path):
 
     assert read_manifest(path)["status"] == "pending"
     assert not path.with_suffix(".json.tmp").exists()
+
+
+def test_analysis_chat_messages_round_trip(tmp_path):
+    service = BatchAnalysisService(analyses_root=tmp_path)
+    analysis_dir = tmp_path / "a1"
+    (analysis_dir / "chat").mkdir(parents=True)
+    messages = [{"role": "user", "content": "pergunta"}]
+
+    service.save_chat_messages(analysis_dir, messages)
+
+    assert service.load_chat_messages(analysis_dir) == messages
+
+
+def test_save_extra_document_updates_manifest(tmp_path):
+    service = BatchAnalysisService(analyses_root=tmp_path)
+    analysis_dir = tmp_path / "a1"
+    (analysis_dir).mkdir(parents=True)
+    atomic_write_json(
+        analysis_dir / "manifest.json",
+        {"analysis_id": "a1", "extra_documents": []},
+    )
+
+    record = service.save_extra_document(
+        analysis_dir=analysis_dir,
+        filename="apoio.txt",
+        content=b"conteudo",
+        markdown="# Apoio\n\nconteudo",
+    )
+
+    manifest = read_manifest(analysis_dir / "manifest.json")
+    assert record["filename"] == "apoio.txt"
+    assert len(manifest["extra_documents"]) == 1
+    assert (analysis_dir / record["markdown_path"]).exists()
