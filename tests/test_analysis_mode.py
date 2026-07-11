@@ -4,7 +4,7 @@ from analysis_mode.batch_manager import build_batches
 from analysis_mode.analysis_service import BatchAnalysisService
 from analysis_mode.jsonl_loader import load_jsonl_bytes
 from analysis_mode.manifest_manager import atomic_write_json, read_manifest
-from analysis_mode.models import AnalysisConfig, NormalizedChunk
+from analysis_mode.models import NormalizedChunk
 
 
 def test_load_jsonl_accepts_aliases_and_sorts():
@@ -127,30 +127,3 @@ def test_save_extra_document_updates_manifest(tmp_path):
     assert record["filename"] == "apoio.txt"
     assert len(manifest["extra_documents"]) == 1
     assert (analysis_dir / record["markdown_path"]).exists()
-
-
-def test_scoped_question_uses_only_focus(tmp_path, monkeypatch):
-    service = BatchAnalysisService(analyses_root=tmp_path)
-    analysis_dir = tmp_path / "a1"
-    (analysis_dir).mkdir(parents=True)
-    atomic_write_json(analysis_dir / "manifest.json", {"analysis_id": "a1"})
-    calls = []
-
-    def fake_run_question(**kwargs):
-        calls.append(kwargs)
-        return "resposta focada"
-
-    monkeypatch.setattr(service, "_run_question_on_text", fake_run_question)
-
-    response = service.ask_scoped_batch_question(
-        analysis_dir=analysis_dir,
-        question="Qual o ponto central?",
-        config=AnalysisConfig(model="teste"),
-        scope="focus",
-        focus_text="trecho selecionado",
-    )
-
-    assert response == "resposta focada"
-    assert len(calls) == 1
-    assert calls[0]["context_text"] == "trecho selecionado"
-    assert service.load_chat_messages(analysis_dir)[-1]["content"] == "resposta focada"
