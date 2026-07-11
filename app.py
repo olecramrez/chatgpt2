@@ -1725,9 +1725,13 @@ def render_batch_analysis_page() -> None:
         max_batches = st.number_input(
             "Maximo de lotes",
             min_value=1,
-            max_value=10,
-            value=10,
+            max_value=120,
+            value=100,
             step=1,
+            help=(
+                "Use 5 a 10 para arquivos menores. Para arquivos grandes, "
+                "aumente este teto para permitir a analise integral sem descartar chunks."
+            ),
         )
     with basic_cols[3]:
         use_overlap = st.checkbox("Sobreposicao", value=True)
@@ -1812,6 +1816,13 @@ def render_batch_analysis_page() -> None:
         )
     except Exception as error:
         st.error(f"Nao foi possivel preparar a analise: {error}")
+        st.info(
+            "Isso normalmente significa que o arquivo e grande demais para o "
+            "teto de lotes escolhido. Aumente o campo 'Maximo de lotes' para "
+            "o numero informado na mensagem, ou aumente 'Tokens por lote' se "
+            "o modelo realmente suportar mais contexto. Nenhum chunk e "
+            "selecionado por relevancia ou descartado automaticamente."
+        )
         return
 
     total_chars = sum(len(chunk.texto) for chunk in validation.chunks)
