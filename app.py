@@ -1,4 +1,5 @@
 import re
+from datetime import datetime
 from html import escape
 
 import streamlit as st
@@ -55,6 +56,8 @@ DOCUMENT_FILE_TYPES = [
     "pptx",
     "txt",
     "md",
+    "py",
+    "jsonl",
     "csv",
     "json",
     "png",
@@ -66,9 +69,10 @@ DOCUMENT_FILE_TYPES = [
     "webp",
 ]
 
+QUESTION_TIMESTAMP_FORMAT = "%d/%m/%Y %H:%M"
 
 st.set_page_config(
-    page_title="Chat DIE",
+    page_title="Chatdie-Marcelo",
     page_icon="💬",
     layout="wide",
 )
@@ -301,6 +305,33 @@ def apply_modern_theme() -> None:
 
 
 apply_modern_theme()
+
+
+def get_current_question_timestamp() -> str:
+    return datetime.now().strftime(
+        QUESTION_TIMESTAMP_FORMAT
+    )
+
+
+def render_question_metadata(
+    message: dict,
+) -> None:
+    timestamp = message.get("created_at")
+    model = message.get("model")
+
+    metadata_parts = [
+        part
+        for part in [
+            timestamp,
+            f"modelo: {model}" if model else "",
+        ]
+        if part
+    ]
+
+    if metadata_parts:
+        st.caption(
+            f"({' | '.join(metadata_parts)})"
+        )
 
 
 def export_conversation_to_markdown(
@@ -1510,7 +1541,7 @@ with st.sidebar:
 st.title(
     conversation.get(
         "title",
-        "Chat DIE",
+        "Chatdie-Marcelo",
     )
 )
 
@@ -1557,6 +1588,11 @@ for message_index, message in enumerate(
             )
         )
 
+        if role == "user":
+            render_question_metadata(
+                message
+            )
+
 
 chat_submission = st.chat_input(
     "Digite sua mensagem...",
@@ -1585,11 +1621,17 @@ if uploaded_files:
 
 if prompt.strip():
     prompt = prompt.strip()
+    question_timestamp = (
+        get_current_question_timestamp()
+    )
+    question_model = st.session_state.model
 
     conversation["messages"].append(
         {
             "role": "user",
             "content": prompt,
+            "created_at": question_timestamp,
+            "model": question_model,
         }
     )
 
@@ -1602,6 +1644,9 @@ if prompt.strip():
         avatar=":material/person:",
     ):
         st.markdown(prompt)
+        st.caption(
+            f"({question_timestamp} | modelo: {question_model})"
+        )
 
     messages_for_llm = (
         build_messages_for_llm(

@@ -1,2 +1,2 @@
 @echo off
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0abrir_chatdie.ps1"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -NoExit -File "%~dp0dev_chatdie.ps1"

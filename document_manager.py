@@ -23,6 +23,7 @@ from config import (
 TEXT_EXTENSIONS = {
     ".txt",
     ".md",
+    ".jsonl",
     ".py",
     ".log",
 }
@@ -134,6 +135,41 @@ def read_json_file(path: Path) -> str:
         )
         + "\n```"
     )
+
+
+def read_jsonl_file(path: Path) -> str:
+    parts = ["```json"]
+
+    with open(
+        path,
+        "r",
+        encoding="utf-8",
+        errors="ignore",
+    ) as file:
+        for line_number, line in enumerate(file, start=1):
+            line = line.strip()
+
+            if not line:
+                continue
+
+            try:
+                data = json.loads(line)
+                parts.append(
+                    json.dumps(
+                        data,
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                )
+            except json.JSONDecodeError:
+                parts.append(
+                    f"// Linha {line_number} não é JSON válido"
+                )
+                parts.append(line)
+
+    parts.append("```")
+
+    return "\n\n".join(parts)
 
 
 def escape_markdown_cell(value: Any) -> str:
@@ -914,11 +950,14 @@ def convert_file_to_markdown(
 ) -> str:
     extension = path.suffix.lower()
 
-    if extension in TEXT_EXTENSIONS:
-        content = read_text_file(path)
-
-    elif extension == ".json":
+    if extension == ".json":
         content = read_json_file(path)
+
+    elif extension == ".jsonl":
+        content = read_jsonl_file(path)
+
+    elif extension in TEXT_EXTENSIONS:
+        content = read_text_file(path)
 
     elif extension == ".csv":
         content = read_csv_file(path)
