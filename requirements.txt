@@ -10,4 +10,3 @@ pandas
 openpyxl
 tabulate
 tiktoken
-pytest

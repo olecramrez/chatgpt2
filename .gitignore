@@ -7,7 +7,6 @@ cache/
 conversations/
 uploads/
 tesseract/
-data/
 
 *.log
 streamlit.log
