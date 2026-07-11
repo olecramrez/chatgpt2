@@ -1279,7 +1279,11 @@ def render_analysis_chat(
     analysis_dir: Path,
     config: AnalysisConfig,
 ) -> None:
-    st.subheader("Chat da analise")
+    st.subheader("Perguntas sequenciais")
+    st.caption(
+        "Cada pergunta pode rodar novamente em lotes sobre todos os chunks, "
+        "ou ficar restrita ao trecho/chunk selecionado e aos documentos adicionais."
+    )
 
     messages = service.load_chat_messages(analysis_dir)
     for message in messages:
@@ -1310,13 +1314,26 @@ def render_analysis_chat(
                 st.session_state.analysis_focus_text = ""
                 st.rerun()
 
-    include_extra = st.checkbox(
-        "Usar documentos adicionais neste chat",
-        value=True,
+    scope_options = {
+        "Todos os lotes do chunks.jsonl": "all_batches",
+        "Somente trecho/chunk selecionado": "focus",
+        "Somente documentos adicionais": "extra_documents",
+        "Trecho/chunk selecionado + documentos adicionais": "focus_and_extra",
+    }
+    default_scope = (
+        "Somente trecho/chunk selecionado"
+        if focus_text
+        else "Todos os lotes do chunks.jsonl"
+    )
+    scope_label = st.radio(
+        "Escopo da proxima pergunta",
+        options=list(scope_options.keys()),
+        index=list(scope_options.keys()).index(default_scope),
+        horizontal=False,
     )
 
     question = st.chat_input(
-        "Pergunte sobre a analise, os chunks ou o foco selecionado...",
+        "Digite a pergunta sequencial...",
         key=f"analysis_chat_{analysis_dir.name}",
     )
 
@@ -1326,18 +1343,18 @@ def render_analysis_chat(
 
         with st.chat_message("assistant", avatar=":material/smart_toy:"):
             placeholder = st.empty()
-            placeholder.markdown("_Analisando contexto da analise..._")
+            placeholder.markdown("_Executando pergunta no escopo selecionado..._")
             try:
-                response = service.ask_analysis_chat(
+                response = service.ask_scoped_batch_question(
                     analysis_dir=analysis_dir,
                     question=question.strip(),
                     config=config,
+                    scope=scope_options[scope_label],
                     focus_text=focus_text,
-                    include_extra_documents=include_extra,
                 )
                 placeholder.markdown(response)
             except Exception as error:
-                placeholder.error(f"Erro no chat da analise: {error}")
+                placeholder.error(f"Erro na pergunta sequencial: {error}")
 
         st.rerun()
 
