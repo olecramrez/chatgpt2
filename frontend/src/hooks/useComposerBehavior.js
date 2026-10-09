@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 
+import { requestBootstrapUpdate } from '../utils/bootstrapMutations';
 import { escapeHtml } from '../utils/forms';
 
 export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
@@ -32,11 +33,13 @@ export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
       }
     };
 
-    const syncBootstrapFromResponse = async (response) => {
-      const payload = await response.json();
-      if (payload?.bootstrap) {
-        setBootstrap(payload.bootstrap);
-      }
+    const submitChatAsync = async () => {
+      const formData = new FormData(composerForm);
+      const payload = await requestBootstrapUpdate(bootstrap.api.chatSubmitUrl, {
+        method: 'POST',
+        body: formData,
+        setBootstrap,
+      });
 
       if (pendingUserMessage) {
         pendingUserMessage.hidden = true;
@@ -57,24 +60,6 @@ export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
       }
 
       return payload;
-    };
-
-    const submitChatAsync = async () => {
-      const formData = new FormData(composerForm);
-      const response = await fetch(bootstrap.api.chatSubmitUrl, {
-        method: 'POST',
-        body: formData,
-        headers: {
-          'X-Requested-With': 'fetch',
-        },
-        credentials: 'same-origin',
-      });
-
-      if (!response.ok) {
-        throw new Error(`Falha ao enviar mensagem: ${response.status}`);
-      }
-
-      return syncBootstrapFromResponse(response);
     };
 
     if (window.sessionStorage.getItem(chatScrollKey) === '1') {

@@ -1,0 +1,21 @@
+export async function requestBootstrapUpdate(url, { method = 'POST', body, setBootstrap } = {}) {
+  const response = await fetch(url, {
+    method,
+    body,
+    headers: {
+      'X-Requested-With': 'fetch',
+    },
+    credentials: 'same-origin',
+  });
+
+  if (!response.ok) {
+    throw new Error(`Falha na requisicao: ${response.status}`);
+  }
+
+  const payload = await response.json();
+  if (payload?.bootstrap) {
+    setBootstrap(payload.bootstrap);
+  }
+
+  return payload;
+}

@@ -1,5 +1,6 @@
 import { TEXT } from '../constants';
 import { submitConversationActionAsync } from '../utils/conversationActions';
+import { requestBootstrapUpdate } from '../utils/bootstrapMutations';
 import { buildSidebarFormData, renderOcrCaption } from '../utils/forms';
 import { CsrfToken, HiddenInput } from './FormBits';
 
@@ -11,44 +12,20 @@ async function submitSidebarAsync(event, bootstrap, setBootstrap) {
   }
 
   const formData = buildSidebarFormData(form, changedField);
-  const response = await fetch(bootstrap.api.sidebarUpdateUrl, {
+  return requestBootstrapUpdate(bootstrap.api.sidebarUpdateUrl, {
     method: 'POST',
     body: formData,
-    headers: {
-      'X-Requested-With': 'fetch',
-    },
-    credentials: 'same-origin',
+    setBootstrap,
   });
-
-  if (!response.ok) {
-    throw new Error(`Falha ao atualizar preferencias: ${response.status}`);
-  }
-
-  const payload = await response.json();
-  if (payload?.bootstrap) {
-    setBootstrap(payload.bootstrap);
-  }
 }
 
 async function submitDocumentActionAsync(form, bootstrap, setBootstrap) {
   const formData = new FormData(form);
-  const response = await fetch(bootstrap.api.documentActionUrl, {
+  return requestBootstrapUpdate(bootstrap.api.documentActionUrl, {
     method: 'POST',
     body: formData,
-    headers: {
-      'X-Requested-With': 'fetch',
-    },
-    credentials: 'same-origin',
+    setBootstrap,
   });
-
-  if (!response.ok) {
-    throw new Error(`Falha ao atualizar documentos: ${response.status}`);
-  }
-
-  const payload = await response.json();
-  if (payload?.bootstrap) {
-    setBootstrap(payload.bootstrap);
-  }
 }
 
 async function loadConversationAsync(url, bootstrap, setBootstrap) {
@@ -57,21 +34,11 @@ async function loadConversationAsync(url, bootstrap, setBootstrap) {
     return;
   }
 
-  const response = await fetch(`/api/conversations/${conversationId}/bootstrap/`, {
+  const payload = await requestBootstrapUpdate(`/api/conversations/${conversationId}/bootstrap/`, {
     method: 'GET',
-    headers: {
-      'X-Requested-With': 'fetch',
-    },
-    credentials: 'same-origin',
+    setBootstrap,
   });
-
-  if (!response.ok) {
-    throw new Error(`Falha ao carregar conversa: ${response.status}`);
-  }
-
-  const payload = await response.json();
   if (payload?.bootstrap) {
-    setBootstrap(payload.bootstrap);
     window.history.pushState({}, '', url);
   }
 }
