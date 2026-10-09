@@ -2,6 +2,7 @@ import { TEXT } from '../constants';
 import { loadConversationBootstrap, prefetchConversationBootstrap, submitConversationActionAsync } from '../utils/conversationActions';
 import { requestBootstrapUpdate } from '../utils/bootstrapMutations';
 import { buildSidebarFormData, renderOcrCaption } from '../utils/forms';
+import { preserveWindowScroll } from '../utils/scrollPosition';
 import { CsrfToken, HiddenInput } from './FormBits';
 
 async function submitSidebarAsync(event, bootstrap, setBootstrap) {
@@ -42,7 +43,7 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
   const handleSidebarChange = async (event) => {
     const fallbackForm = event.currentTarget?.form;
     try {
-      await submitSidebarAsync(event, bootstrap, setBootstrap);
+      await preserveWindowScroll(() => submitSidebarAsync(event, bootstrap, setBootstrap));
     } catch (error) {
       console.error(error);
       fallbackForm?.requestSubmit();
@@ -53,7 +54,7 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
     event.preventDefault();
     const fallbackForm = event.currentTarget;
     try {
-      await submitDocumentActionAsync(fallbackForm, bootstrap, setBootstrap);
+      await preserveWindowScroll(() => submitDocumentActionAsync(fallbackForm, bootstrap, setBootstrap));
     } catch (error) {
       console.error(error);
       fallbackForm.submit();
@@ -64,7 +65,7 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
     event.preventDefault();
     const fallbackForm = event.currentTarget;
     try {
-      await submitConversationActionAsync(fallbackForm, bootstrap, setBootstrap);
+      await preserveWindowScroll(() => submitConversationActionAsync(fallbackForm, bootstrap, setBootstrap));
     } catch (error) {
       console.error(error);
       fallbackForm.submit();
