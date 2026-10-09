@@ -1,6 +1,20 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 
-export function useSidebarBehavior(appRef, resizerRef, sidebarRef) {
+const SIDEBAR_SCROLL_KEY = 'chat-cgene-sidebar-scroll-top';
+
+export function useSidebarBehavior(appRef, resizerRef, sidebarRef, restoreToken) {
+  useLayoutEffect(() => {
+    const sidebar = sidebarRef.current;
+    if (!sidebar) {
+      return;
+    }
+
+    const savedScrollTop = Number(window.localStorage.getItem(SIDEBAR_SCROLL_KEY));
+    if (!Number.isNaN(savedScrollTop) && savedScrollTop > 0) {
+      sidebar.scrollTop = savedScrollTop;
+    }
+  }, [restoreToken, sidebarRef]);
+
   useEffect(() => {
     const app = appRef.current;
     const resizer = resizerRef.current;
@@ -9,12 +23,11 @@ export function useSidebarBehavior(appRef, resizerRef, sidebarRef) {
       return undefined;
     }
 
-    const sidebarScrollKey = 'chat-cgene-sidebar-scroll-top';
     const storageKey = 'chat-cgene-sidebar-width';
     const minWidth = 280;
     const maxWidth = 720;
 
-    const savedScrollTop = Number(window.localStorage.getItem(sidebarScrollKey));
+    const savedScrollTop = Number(window.localStorage.getItem(SIDEBAR_SCROLL_KEY));
     const restoreSidebarScroll = () => {
       if (!Number.isNaN(savedScrollTop) && savedScrollTop > 0) {
         sidebar.scrollTop = savedScrollTop;
@@ -28,7 +41,7 @@ export function useSidebarBehavior(appRef, resizerRef, sidebarRef) {
     });
 
     const rememberSidebarScroll = () => {
-      window.localStorage.setItem(sidebarScrollKey, String(sidebar.scrollTop));
+      window.localStorage.setItem(SIDEBAR_SCROLL_KEY, String(sidebar.scrollTop));
     };
 
     sidebar.addEventListener('scroll', rememberSidebarScroll, { passive: true });

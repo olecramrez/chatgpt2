@@ -15,7 +15,7 @@ export default function App({ bootstrap }) {
   const resizerRef = useRef(null);
   const sidebarRef = useRef(null);
 
-  useSidebarBehavior(appRef, resizerRef, sidebarRef);
+  useSidebarBehavior(appRef, resizerRef, sidebarRef, currentBootstrap);
   useComposerBehavior(currentBootstrap?.conversation?.id ?? '', currentBootstrap, setCurrentBootstrap);
 
   useEffect(() => {

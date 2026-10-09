@@ -82,9 +82,8 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
   };
 
   return (
-    <div ref={sidebarRef}>
-      <aside className="chat-cgene-sidebar">
-        <div className="chat-cgene-sidebar-form">
+    <aside className="chat-cgene-sidebar" ref={sidebarRef}>
+      <div className="chat-cgene-sidebar-form">
           <section className="chat-cgene-section">
             <h1 className="chat-cgene-sidebar-title">{TEXT.appTitle}</h1>
           </section>
@@ -355,8 +354,7 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
               <div className="chat-cgene-caption">{sidebar.temperature}</div>
             </form>
           </section>
-        </div>
-      </aside>
-    </div>
+      </div>
+    </aside>
   );
 }
