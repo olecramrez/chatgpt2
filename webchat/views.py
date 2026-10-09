@@ -402,6 +402,41 @@ def _handle_document_action_json(request: HttpRequest, conversation: dict) -> Js
 	)
 
 
+def _handle_conversation_action_json(request: HttpRequest, conversation: dict) -> JsonResponse:
+	action = request.POST.get("action", "")
+
+	if action == "new_conversation":
+		if conversation_has_content(conversation):
+			ensure_conversation_title(conversation, model=request.session.get("model"))
+		conversation = create_conversation(SYSTEM_PROMPT)
+		_set_active_conversation_id(request, conversation["id"])
+
+	elif action == "rename_conversation":
+		rename_conversation(conversation, request.POST.get("title", ""))
+
+	elif action == "delete_conversation":
+		delete_conversation(conversation["id"])
+		conversation = create_conversation(SYSTEM_PROMPT)
+		_set_active_conversation_id(request, conversation["id"])
+
+	elif action == "delete_last_exchange":
+		if delete_last_question_and_answer(conversation):
+			messages.success(request, "Última pergunta e resposta removidas.")
+
+	else:
+		return JsonResponse({"ok": False, "error": "Acao de conversa invalida."}, status=400)
+
+	context = _build_context(request, conversation)
+	return JsonResponse(
+		{
+			"ok": True,
+			"conversationId": conversation["id"],
+			"flashMessages": _serialize_flash_messages(request),
+			"bootstrap": context["frontend_bootstrap"],
+		}
+	)
+
+
 def _handle_action(request: HttpRequest, conversation: dict) -> HttpResponseRedirect:
 	action = request.POST.get("action", "")
 
@@ -579,6 +614,7 @@ def _build_frontend_bootstrap(
 			"chatSubmitUrl": reverse("webchat:chat_submit_json", args=[conversation.get("id", "")]),
 			"sidebarUpdateUrl": reverse("webchat:sidebar_update_json", args=[conversation.get("id", "")]),
 			"documentActionUrl": reverse("webchat:document_action_json", args=[conversation.get("id", "")]),
+			"conversationActionUrl": reverse("webchat:conversation_action_json", args=[conversation.get("id", "")]),
 		},
 		"conversation": {
 			"id": conversation.get("id", ""),
@@ -744,6 +780,13 @@ def document_action_json_view(request: HttpRequest, conversation_id: str) -> Jso
 	conversation = _get_current_conversation(request, conversation_id)
 	_set_active_conversation_id(request, conversation["id"])
 	return _handle_document_action_json(request, conversation)
+
+
+@require_http_methods(["POST"])
+def conversation_action_json_view(request: HttpRequest, conversation_id: str) -> JsonResponse:
+	conversation = _get_current_conversation(request, conversation_id)
+	_set_active_conversation_id(request, conversation["id"])
+	return _handle_conversation_action_json(request, conversation)
 
 
 @require_http_methods(["GET"])

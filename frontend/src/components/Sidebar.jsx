@@ -1,4 +1,5 @@
 import { TEXT } from '../constants';
+import { submitConversationActionAsync } from '../utils/conversationActions';
 import { buildSidebarFormData, renderOcrCaption } from '../utils/forms';
 import { CsrfToken, HiddenInput } from './FormBits';
 
@@ -75,6 +76,17 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
     }
   };
 
+  const handleConversationSubmit = async (event) => {
+    event.preventDefault();
+    const fallbackForm = event.currentTarget;
+    try {
+      await submitConversationActionAsync(fallbackForm, bootstrap, setBootstrap);
+    } catch (error) {
+      console.error(error);
+      fallbackForm.submit();
+    }
+  };
+
   return (
     <div ref={sidebarRef}>
       <aside className="chat-cgene-sidebar">
@@ -138,7 +150,7 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
           <hr className="chat-cgene-divider" />
 
           <section className="chat-cgene-section">
-            <form method="post" action={actionUrl}>
+            <form method="post" action={actionUrl} onSubmit={handleConversationSubmit}>
               <CsrfToken token={csrfToken} />
               <HiddenInput name="action" value="new_conversation" />
               <button type="submit" className="chat-cgene-button chat-cgene-button-primary">{TEXT.newConversation}</button>
@@ -148,13 +160,13 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
           <section className="chat-cgene-section">
             <h2 className="chat-cgene-subheader">{TEXT.renameConversation}</h2>
             <div className="chat-cgene-stack">
-              <form method="post" action={actionUrl}>
+              <form method="post" action={actionUrl} onSubmit={handleConversationSubmit}>
                 <CsrfToken token={csrfToken} />
                 <HiddenInput name="action" value="rename_conversation" />
                 <input type="text" name="title" defaultValue={conversation.title} className="chat-cgene-input" />
                 <button type="submit" className="chat-cgene-button">{TEXT.saveTitle}</button>
               </form>
-              <form method="post" action={actionUrl}>
+              <form method="post" action={actionUrl} onSubmit={handleConversationSubmit}>
                 <CsrfToken token={csrfToken} />
                 <HiddenInput name="action" value="delete_conversation" />
                 <button type="submit" className="chat-cgene-button chat-cgene-button-danger">{TEXT.deleteConversation}</button>

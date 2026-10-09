@@ -7,6 +7,7 @@ import { Sidebar } from './components/Sidebar';
 import { TEXT } from './constants';
 import { useComposerBehavior } from './hooks/useComposerBehavior';
 import { useSidebarBehavior } from './hooks/useSidebarBehavior';
+import { submitConversationActionAsync } from './utils/conversationActions';
 
 export default function App({ bootstrap }) {
   const [currentBootstrap, setCurrentBootstrap] = useState(bootstrap);
@@ -16,6 +17,17 @@ export default function App({ bootstrap }) {
 
   useSidebarBehavior(appRef, resizerRef, sidebarRef);
   useComposerBehavior(currentBootstrap?.conversation?.id ?? '', currentBootstrap, setCurrentBootstrap);
+
+  const handleConversationSubmit = async (event) => {
+    event.preventDefault();
+    const fallbackForm = event.currentTarget;
+    try {
+      await submitConversationActionAsync(fallbackForm, currentBootstrap, setCurrentBootstrap);
+    } catch (error) {
+      console.error(error);
+      fallbackForm.submit();
+    }
+  };
 
   if (!currentBootstrap?.conversation?.id) {
     return null;
@@ -51,7 +63,7 @@ export default function App({ bootstrap }) {
         <Messages bootstrap={currentBootstrap} />
 
         {currentBootstrap.ui?.hasLastAssistantMessage ? (
-          <form method="post" action={currentBootstrap.conversation.url} className="chat-cgene-inline-form">
+          <form method="post" action={currentBootstrap.conversation.url} className="chat-cgene-inline-form" data-conversation-action-form="delete_last_exchange" onSubmit={handleConversationSubmit}>
             <CsrfToken token={currentBootstrap.csrfToken} />
             <HiddenInput name="action" value="delete_last_exchange" />
             <button type="submit" className="chat-cgene-button">{TEXT.deleteLastExchange}</button>
