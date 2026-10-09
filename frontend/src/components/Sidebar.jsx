@@ -51,6 +51,31 @@ async function submitDocumentActionAsync(form, bootstrap, setBootstrap) {
   }
 }
 
+async function loadConversationAsync(url, bootstrap, setBootstrap) {
+  const conversationId = url.split('/').filter(Boolean).at(-1);
+  if (!conversationId) {
+    return;
+  }
+
+  const response = await fetch(`/api/conversations/${conversationId}/bootstrap/`, {
+    method: 'GET',
+    headers: {
+      'X-Requested-With': 'fetch',
+    },
+    credentials: 'same-origin',
+  });
+
+  if (!response.ok) {
+    throw new Error(`Falha ao carregar conversa: ${response.status}`);
+  }
+
+  const payload = await response.json();
+  if (payload?.bootstrap) {
+    setBootstrap(payload.bootstrap);
+    window.history.pushState({}, '', url);
+  }
+}
+
 export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
   const { conversation, conversations, csrfToken, documents, downloads, indexableConversations, sidebar, ui } = bootstrap;
   const actionUrl = conversation.url;
@@ -84,6 +109,16 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
     } catch (error) {
       console.error(error);
       fallbackForm.submit();
+    }
+  };
+
+  const handleConversationLinkClick = async (event, url) => {
+    event.preventDefault();
+    try {
+      await loadConversationAsync(url, bootstrap, setBootstrap);
+    } catch (error) {
+      console.error(error);
+      window.location.href = url;
     }
   };
 
@@ -182,7 +217,7 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
                   item.id === ui.currentConversationId ? (
                     <span key={item.id} className="chat-cgene-current-link">{item.title}</span>
                   ) : (
-                    <a key={item.id} href={item.url} className="chat-cgene-conversation-link">{item.title}</a>
+                    <a key={item.id} href={item.url} className="chat-cgene-conversation-link" onClick={(event) => handleConversationLinkClick(event, item.url)}>{item.title}</a>
                   )
                 )) : <span className="chat-cgene-caption">{TEXT.noConversations}</span>}
               </nav>

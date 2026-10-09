@@ -621,6 +621,7 @@ def _build_frontend_bootstrap(
 			"sidebarUpdateUrl": reverse("webchat:sidebar_update_json", args=[conversation.get("id", "")]),
 			"documentActionUrl": reverse("webchat:document_action_json", args=[conversation.get("id", "")]),
 			"conversationActionUrl": reverse("webchat:conversation_action_json", args=[conversation.get("id", "")]),
+			"conversationBootstrapUrl": reverse("webchat:conversation_bootstrap_json", args=[conversation.get("id", "")]),
 		},
 		"conversation": {
 			"id": conversation.get("id", ""),
@@ -765,6 +766,20 @@ def conversation_view(request: HttpRequest, conversation_id: str | None = None) 
 
 	context = _build_context(request, conversation)
 	return render(request, "webchat/chat_layout.html", context)
+
+
+@require_http_methods(["GET"])
+def conversation_bootstrap_json_view(request: HttpRequest, conversation_id: str) -> JsonResponse:
+	conversation = _get_current_conversation(request, conversation_id)
+	_set_active_conversation_id(request, conversation["id"])
+	context = _build_context(request, conversation)
+	return JsonResponse(
+		{
+			"ok": True,
+			"conversationId": conversation["id"],
+			"bootstrap": context["frontend_bootstrap"],
+		}
+	)
 
 
 @require_http_methods(["POST"])
