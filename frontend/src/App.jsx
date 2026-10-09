@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Composer } from './components/Composer';
 import { CsrfToken, HiddenInput } from './components/FormBits';
@@ -14,9 +14,25 @@ export default function App({ bootstrap }) {
   const appRef = useRef(null);
   const resizerRef = useRef(null);
   const sidebarRef = useRef(null);
+  const pendingWindowScrollRef = useRef(null);
+
+  const setBootstrapPreservingMainScroll = useCallback((nextBootstrap) => {
+    pendingWindowScrollRef.current = window.scrollY;
+    setCurrentBootstrap(nextBootstrap);
+  }, []);
 
   useSidebarBehavior(appRef, resizerRef, sidebarRef, currentBootstrap);
   useComposerBehavior(currentBootstrap?.conversation?.id ?? '', currentBootstrap, setCurrentBootstrap);
+
+  useLayoutEffect(() => {
+    if (pendingWindowScrollRef.current === null) {
+      return;
+    }
+
+    const preservedScrollY = pendingWindowScrollRef.current;
+    pendingWindowScrollRef.current = null;
+    window.scrollTo({ top: preservedScrollY, behavior: 'instant' });
+  }, [currentBootstrap]);
 
   useEffect(() => {
     if (currentBootstrap?.conversation?.url) {
@@ -57,7 +73,7 @@ export default function App({ bootstrap }) {
 
   return (
     <div className="chat-cgene-app" id="chat-cgene-app" ref={appRef}>
-      <Sidebar bootstrap={currentBootstrap} sidebarRef={sidebarRef} setBootstrap={setCurrentBootstrap} />
+      <Sidebar bootstrap={currentBootstrap} sidebarRef={sidebarRef} setBootstrap={setCurrentBootstrap} setBootstrapPreservingMainScroll={setBootstrapPreservingMainScroll} />
       <button
         type="button"
         className="chat-cgene-sidebar-resizer"
