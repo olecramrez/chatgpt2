@@ -272,7 +272,7 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
                 </form>
 
                 {sidebar.indexPreviousConversations ? (
-                  <form method="post" action={actionUrl} className="chat-cgene-stack">
+                  <form method="post" action={actionUrl} className="chat-cgene-stack" onSubmit={handleConversationSubmit}>
                     <CsrfToken token={csrfToken} />
                     <HiddenInput name="action" value="index_conversations" />
                     <label className="chat-cgene-label" htmlFor="indexed_conversation_ids">{TEXT.indexConversationLabel}</label>

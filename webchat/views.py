@@ -423,6 +423,12 @@ def _handle_conversation_action_json(request: HttpRequest, conversation: dict) -
 		if delete_last_question_and_answer(conversation):
 			messages.success(request, "Última pergunta e resposta removidas.")
 
+	elif action == "index_conversations":
+		selected_ids = request.POST.getlist("indexed_conversation_ids")
+		attached_any = attach_conversation_indexes(selected_ids, conversation)
+		if attached_any:
+			messages.success(request, "Conversas indexadas e anexadas.")
+
 	else:
 		return JsonResponse({"ok": False, "error": "Acao de conversa invalida."}, status=400)
 
