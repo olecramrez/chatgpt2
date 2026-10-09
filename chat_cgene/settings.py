@@ -1,10 +1,14 @@
-"""Django settings for chat_cgene project."""
-
 import os
+import mimetypes
 from pathlib import Path
+
+"""Django settings for chat_cgene project."""
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+mimetypes.add_type('text/javascript', '.js')
+mimetypes.add_type('text/css', '.css')
 
 
 # Quick-start development settings - unsuitable for production
@@ -115,6 +119,13 @@ MEDIA_ROOT = BASE_DIR / 'uploads'
 
 # Allow bulk document uploads larger than Django's default 100-file cap.
 DATA_UPLOAD_MAX_NUMBER_FILES = 1000
+
+FRONTEND_STATIC_SUBDIR = 'frontend'
+FRONTEND_DEV_ENTRYPOINT = 'src/main.jsx'
+FRONTEND_BUILD_ENTRYPOINT = 'index.html'
+FRONTEND_BUILD_DIR = BASE_DIR / 'static' / FRONTEND_STATIC_SUBDIR
+FRONTEND_MANIFEST_PATH = FRONTEND_BUILD_DIR / '.vite' / 'manifest.json'
+FRONTEND_DEV_SERVER_URL = os.getenv('FRONTEND_DEV_SERVER_URL', '').rstrip('/')
 
 
 # Email

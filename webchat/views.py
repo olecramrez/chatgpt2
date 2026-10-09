@@ -1,7 +1,9 @@
 from pathlib import Path
 
 from django.contrib import messages
+from django.contrib.messages import get_messages
 from django.http import FileResponse, Http404, HttpRequest, HttpResponse, HttpResponseRedirect
+from django.middleware.csrf import get_token
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
@@ -50,6 +52,8 @@ from .services import (
 	set_document_enabled,
 )
 from llm import complete_response
+
+from .templatetags.webchat_extras import render_markdown
 
 
 def _get_active_conversation_id(request: HttpRequest) -> str | None:
@@ -362,11 +366,13 @@ def _conversation_messages_for_template(conversation: dict) -> list[dict]:
 	for index, message in enumerate(conversation.get("messages", [])):
 		if message.get("role") == "system":
 			continue
+		content = message.get("content", "")
 		items.append(
 			{
 				"index": index,
 				"role": message.get("role", "assistant"),
-				"content": message.get("content", ""),
+				"content": content,
+				"rendered_html": str(render_markdown(content)),
 				"metadata": format_message_metadata(message),
 			}
 		)
@@ -400,6 +406,98 @@ def _document_display_data(conversation: dict) -> list[dict]:
 	return documents
 
 
+def _build_frontend_bootstrap(
+	request: HttpRequest,
+	conversation: dict,
+	*,
+	conversation_messages: list[dict],
+	conversations: list[dict],
+	indexable_conversations: list[dict],
+	document_items: list[dict],
+	downloads_context: dict,
+	sidebar_state: dict,
+	context_tokens: int,
+	context_percentage: float,
+) -> dict:
+	latest_download = downloads_context.get("latest")
+	conversation_download = downloads_context.get("conversation", {})
+	flash_messages = [
+		{
+			"tags": message.tags or "info",
+			"text": str(message),
+		}
+		for message in get_messages(request)
+	]
+
+	return {
+		"csrfToken": get_token(request),
+		"flashMessages": flash_messages,
+		"conversation": {
+			"id": conversation.get("id", ""),
+			"title": conversation.get("title", "Chat CGENE"),
+			"url": _conversation_url(conversation.get("id", "")),
+		},
+		"messages": conversation_messages,
+		"conversations": [
+			{
+				**item,
+				"url": _conversation_url(item.get("id", "")),
+			}
+			for item in conversations
+		],
+		"indexableConversations": indexable_conversations,
+		"documents": document_items,
+		"downloads": {
+			"latest": {
+				"extension": latest_download.get("extension"),
+				"url": latest_download.get("url"),
+			} if latest_download else None,
+			"conversation": {
+				"extension": conversation_download.get("extension"),
+				"url": conversation_download.get("url"),
+			},
+		},
+		"sidebar": {
+			"model": sidebar_state["model"],
+			"reasoningEffort": sidebar_state["reasoning_effort"],
+			"documentOcrMode": sidebar_state["document_ocr_mode"],
+			"temperature": sidebar_state["temperature"],
+			"showReasoning": sidebar_state["model"] in GPT_REASONING_MODELS,
+			"splitLargeFile": sidebar_state["split_large_file"],
+			"indexPreviousConversations": sidebar_state["index_previous_conversations"],
+			"fileSplitMaxTokens": sidebar_state["file_split_max_tokens"],
+			"selectedSplitLabel": next(
+				(
+					label
+					for label, value in FILE_SPLIT_TOKEN_OPTIONS.items()
+					if value == sidebar_state["file_split_max_tokens"]
+				),
+				DEFAULT_FILE_SPLIT_LABEL,
+			),
+			"models": MODEL_OPTIONS,
+			"reasoningOptions": REASONING_EFFORT_OPTIONS,
+			"ocrModeOptions": [
+				{"label": label, "value": value}
+				for label, value in OCR_MODE_OPTIONS.items()
+			],
+			"fileSplitTokenOptions": [
+				{"label": label, "value": value}
+				for label, value in FILE_SPLIT_TOKEN_OPTIONS.items()
+			],
+		},
+		"ui": {
+			"title": conversation.get("title", "Chat CGENE"),
+			"currentConversationId": conversation.get("id", ""),
+			"hasLastAssistantMessage": bool(conversation_messages and conversation_messages[-1].get("role") == "assistant"),
+			"contextTokens": format_token_number(context_tokens),
+			"contextPercentage": int(context_percentage * 100),
+			"contextNearLimit": context_percentage >= 0.9,
+			"contextWarning": 0.75 <= context_percentage < 0.9,
+			"downloadsFormatOptions": [item["extension"] for item in EXPORT_FORMATS],
+		},
+	}
+
+
 def _build_context(request: HttpRequest, conversation: dict) -> dict:
 	sidebar_state = _get_sidebar_state(request)
 	conversations = _build_conversation_list()
@@ -416,6 +514,18 @@ def _build_context(request: HttpRequest, conversation: dict) -> dict:
 		for item in conversations
 		if item.get("id") != conversation["id"]
 	]
+	frontend_bootstrap = _build_frontend_bootstrap(
+		request,
+		conversation,
+		conversation_messages=conversation_messages,
+		conversations=conversations,
+		indexable_conversations=indexable_conversations,
+		document_items=document_items,
+		downloads_context=downloads_context,
+		sidebar_state=sidebar_state,
+		context_tokens=context_tokens,
+		context_percentage=context_percentage,
+	)
 
 	return {
 		"conversation": conversation,
@@ -451,6 +561,7 @@ def _build_context(request: HttpRequest, conversation: dict) -> dict:
 		"context_near_limit": context_percentage >= 0.9,
 		"context_warning": 0.75 <= context_percentage < 0.9,
 		"downloads_format_options": [item["extension"] for item in EXPORT_FORMATS],
+		"frontend_bootstrap": frontend_bootstrap,
 	}
 
 

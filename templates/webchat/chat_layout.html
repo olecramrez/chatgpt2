@@ -7,632 +7,295 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ conversation.title|default:"Chat CGENE" }}</title>
     <link rel="stylesheet" href="{% static 'webchat/chat_cgene.css' %}?v=20261009-3">
+    {% webchat_frontend_assets %}
 </head>
 <body>
-    <div class="chat-cgene-app" id="chat-cgene-app">
-        <aside class="chat-cgene-sidebar">
-            <div class="chat-cgene-sidebar-form">
-                <section class="chat-cgene-section">
-                    <h1 class="chat-cgene-sidebar-title">Chat CGENE</h1>
-                </section>
-
-                <section class="chat-cgene-section">
-                    <form method="post" action="{% url 'webchat:conversation' conversation.id %}" class="chat-cgene-stack">
-                        {% csrf_token %}
-                        <input type="hidden" name="action" value="update_sidebar">
-                        <label class="chat-cgene-label" for="model">Modelo</label>
-                        <select id="model" name="model" class="chat-cgene-select" onchange="this.form.submit()">
-                            {% for model in model_options %}
-                                <option value="{{ model }}" {% if selected_model == model %}selected{% endif %}>{{ model }}</option>
-                            {% endfor %}
-                        </select>
-                        {% if selected_model == 'deepseek-ai/DeepSeek-V4-Flash' %}
-                            <p class="chat-cgene-note">O modelo roda em GPU no ambiente autorizado. Por isso, o Chat tem selo verde para uso com dados sensiveis.</p>
-                        {% endif %}
-                        {% if show_reasoning %}
-                            <div class="chat-cgene-inline-options">
-                                {% for option in reasoning_options %}
-                                    <label class="chat-cgene-radio-pill">
-                                        <input type="radio" name="reasoning_effort" value="{{ option }}" {% if selected_reasoning_effort == option %}checked{% endif %} onchange="this.form.submit()">
-                                        <span>{{ option }}</span>
-                                    </label>
-                                {% endfor %}
-                            </div>
-                        {% endif %}
-                    </form>
-                </section>
-
-                <section class="chat-cgene-section">
-                    <form method="post" action="{% url 'webchat:conversation' conversation.id %}" class="chat-cgene-stack">
-                        {% csrf_token %}
-                        <input type="hidden" name="action" value="update_sidebar">
-                        <label class="chat-cgene-label" for="document_ocr_mode">OCR para PDFs e imagens</label>
-                        <select id="document_ocr_mode" name="document_ocr_mode" class="chat-cgene-select" onchange="this.form.submit()">
-                            {% for label, value in ocr_mode_options.items %}
-                                <option value="{{ value }}" {% if selected_ocr_mode == value %}selected{% endif %}>{{ label }}</option>
-                            {% endfor %}
-                        </select>
-                        <p class="chat-cgene-caption">
-                            {% if selected_ocr_mode == 'mistral' %}
-                                PDFs e imagens vao tentar OCR via Mistral, com fallback local quando houver falha.
-                            {% elif selected_ocr_mode == 'local' %}
-                                PDFs e imagens vao usar apenas OCR local.
-                            {% else %}
-                                PDFs e imagens seguem a configuracao automatica do ambiente.
-                            {% endif %}
-                        </p>
-                    </form>
-                </section>
-
-                <hr class="chat-cgene-divider">
-
-                <section class="chat-cgene-section">
-                    <form method="post" action="{% url 'webchat:conversation' conversation.id %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="action" value="new_conversation">
-                        <button type="submit" class="chat-cgene-button chat-cgene-button-primary">Nova conversa</button>
-                    </form>
-                </section>
-
-                <section class="chat-cgene-section">
-                    <h2 class="chat-cgene-subheader">Alterar t&iacute;tulo da conversa</h2>
-                    <div class="chat-cgene-stack">
-                        <form method="post" action="{% url 'webchat:conversation' conversation.id %}">
-                            {% csrf_token %}
-                            <input type="hidden" name="action" value="rename_conversation">
-                            <input type="text" name="title" value="{{ conversation.title }}" class="chat-cgene-input">
-                            <button type="submit" class="chat-cgene-button">Salvar titulo</button>
-                        </form>
-                        <form method="post" action="{% url 'webchat:conversation' conversation.id %}">
-                            {% csrf_token %}
-                            <input type="hidden" name="action" value="delete_conversation">
-                            <button type="submit" class="chat-cgene-button chat-cgene-button-danger">Excluir conversa</button>
-                        </form>
-                    </div>
-                </section>
-
-                <section class="chat-cgene-section">
-                    <details open>
-                        <summary>Conversas</summary>
-                        <nav class="chat-cgene-conversation-list">
-                            {% for item in conversations %}
-                                {% if item.id == current_conversation_id %}
-                                    <span class="chat-cgene-current-link">{{ item.title }}</span>
-                                {% else %}
-                                    <a href="{% url 'webchat:conversation' item.id %}" class="chat-cgene-conversation-link">{{ item.title }}</a>
-                                {% endif %}
-                            {% empty %}
-                                <span class="chat-cgene-caption">Nenhuma conversa.</span>
-                            {% endfor %}
-                        </nav>
-                    </details>
-                </section>
-
-                <section class="chat-cgene-section">
-                    <h2 class="chat-cgene-subheader">Downloads</h2>
-                    <div class="chat-cgene-stack">
-                        <div>
-                            <p class="chat-cgene-caption">Ultima resposta</p>
-                            {% if downloads_context.latest %}
-                                <form method="get" action="{{ downloads_context.latest.url }}" class="chat-cgene-download-form">
-                                    <div class="chat-cgene-download-row">
-                                        <select name="extension" class="chat-cgene-select">
-                                            {% for extension in downloads_format_options %}
-                                                <option value="{{ extension }}" {% if downloads_context.latest.extension == extension %}selected{% endif %}>{{ extension|upper }}</option>
-                                            {% endfor %}
-                                        </select>
-                                        <button type="submit" class="chat-cgene-button chat-cgene-button-link">Baixar</button>
-                                    </div>
-                                </form>
-                            {% else %}
-                                <p class="chat-cgene-caption">A &uacute;ltima resposta aparecer&aacute; aqui.</p>
-                            {% endif %}
-                        </div>
-                        <div>
-                            <p class="chat-cgene-caption">Conversa inteira</p>
-                            <form method="get" action="{{ downloads_context.conversation.url }}" class="chat-cgene-download-form">
-                                <div class="chat-cgene-download-row">
-                                    <select name="extension" class="chat-cgene-select">
-                                        {% for extension in downloads_format_options %}
-                                            <option value="{{ extension }}" {% if downloads_context.conversation.extension == extension %}selected{% endif %}>{{ extension|upper }}</option>
-                                        {% endfor %}
-                                    </select>
-                                    <button type="submit" class="chat-cgene-button chat-cgene-button-link">Baixar</button>
-                                </div>
-                            </form>
-                        </div>
-                    </div>
-                </section>
-
-                <hr class="chat-cgene-divider">
-
-                <section class="chat-cgene-section">
-                    <h2 class="chat-cgene-subheader">Documentos</h2>
-                    <form method="post" action="{% url 'webchat:conversation' conversation.id %}" class="chat-cgene-stack">
-                        {% csrf_token %}
-                        <input type="hidden" name="action" value="update_sidebar">
-                        <input type="hidden" name="split_large_file" value="0">
-                        <label class="chat-cgene-checkbox-line">
-                            <input type="checkbox" name="split_large_file" value="1" {% if split_large_file %}checked{% endif %} onchange="this.form.submit()">
-                            <span>Dividir arquivo grande ao anexar</span>
-                        </label>
-                        {% if split_large_file %}
-                            <div class="chat-cgene-inline-options chat-cgene-split-options">
-                                {% for label, value in file_split_token_options.items %}
-                                    <label class="chat-cgene-radio-pill">
-                                        <input type="radio" name="file_split_max_tokens" value="{{ label }}" {% if selected_split_label == label %}checked{% endif %} onchange="this.form.submit()">
-                                        <span>{{ label }}</span>
-                                    </label>
-                                {% endfor %}
-                            </div>
-                        {% endif %}
-                    </form>
-
-                    {% if indexable_conversations %}
-                        <form method="post" action="{% url 'webchat:conversation' conversation.id %}" class="chat-cgene-stack">
-                            {% csrf_token %}
-                            <input type="hidden" name="action" value="update_sidebar">
-                            <input type="hidden" name="index_previous_conversations" value="0">
-                            <label class="chat-cgene-checkbox-line">
-                                <input type="checkbox" name="index_previous_conversations" value="1" {% if index_previous_conversations %}checked{% endif %} onchange="this.form.submit()">
-                                <span>Indexar conversas anteriores</span>
-                            </label>
-                        </form>
-
-                        {% if index_previous_conversations %}
-                            <form method="post" action="{% url 'webchat:conversation' conversation.id %}" class="chat-cgene-stack">
-                                {% csrf_token %}
-                                <input type="hidden" name="action" value="index_conversations">
-                                <label class="chat-cgene-label" for="indexed_conversation_ids">Conversas para indexar</label>
-                                <select id="indexed_conversation_ids" name="indexed_conversation_ids" class="chat-cgene-select chat-cgene-multiselect" multiple>
-                                    {% for item in indexable_conversations %}
-                                        <option value="{{ item.id }}">{{ item.title }} ({{ item.message_count }} mensagens)</option>
-                                    {% endfor %}
-                                </select>
-                                <button type="submit" class="chat-cgene-button">Indexar conversas selecionadas</button>
-                            </form>
-                        {% endif %}
-                    {% endif %}
-
-                    <div class="chat-cgene-progress-shell">
-                        <p class="chat-cgene-label">Contexto selecionado</p>
-                        <div class="chat-cgene-progress-track">
-                            <span class="chat-cgene-progress-bar" style="{{ context_percentage|progress_width }}"></span>
-                        </div>
-                        <p class="chat-cgene-caption">Total selecionado: {{ context_tokens }} / 500.000 tokens</p>
-                        {% if context_near_limit %}
-                            <p class="chat-cgene-alert chat-cgene-alert-warning">O contexto est&aacute; pr&oacute;ximo do limite m&aacute;ximo do modelo.</p>
-                        {% elif context_warning %}
-                            <p class="chat-cgene-alert">O contexto j&aacute; utiliza mais de 75% do limite dispon&iacute;vel.</p>
-                        {% endif %}
-                    </div>
-
-                    {% if document_count %}
-                        <div class="chat-cgene-bulk-actions">
-                            <form method="post" action="{% url 'webchat:conversation' conversation.id %}">
-                                {% csrf_token %}
-                                <input type="hidden" name="action" value="set_all_documents_enabled">
-                                <input type="hidden" name="enabled" value="1">
-                                <button type="submit" class="chat-cgene-button">Ativar todos</button>
-                            </form>
-                            <form method="post" action="{% url 'webchat:conversation' conversation.id %}">
-                                {% csrf_token %}
-                                <input type="hidden" name="action" value="set_all_documents_enabled">
-                                <input type="hidden" name="enabled" value="0">
-                                <button type="submit" class="chat-cgene-button">Desativar todos</button>
-                            </form>
-                        </div>
-                    {% endif %}
-
-                    <div class="chat-cgene-document-list">
-                        {% for document in documents %}
-                            <article class="chat-cgene-document-item">
-                                <form method="post" action="{% url 'webchat:conversation' conversation.id %}" class="chat-cgene-document-toggle">
-                                    {% csrf_token %}
-                                    <input type="hidden" name="action" value="toggle_document">
-                                    <input type="hidden" name="document_index" value="{{ document.index }}">
-                                    <input type="hidden" name="enabled" value="{% if not document.enabled %}1{% else %}0{% endif %}">
-                                    <button type="submit" class="chat-cgene-toggle-button {% if document.enabled %}is-enabled{% endif %}">{{ document.enabled|yesno:'Ativo,Desativado' }}</button>
-                                </form>
-                                <div class="chat-cgene-document-info">
-                                    <div class="chat-cgene-attached-document">{{ document.name }}</div>
-                                    <div class="chat-cgene-attached-document-meta">{{ document.tokens_estimated }} tokens estimados | {{ document.backend_label }}{% if document.note %} | {{ document.note }}{% endif %}</div>
-                                </div>
-                                <form method="post" action="{% url 'webchat:conversation' conversation.id %}">
-                                    {% csrf_token %}
-                                    <input type="hidden" name="action" value="remove_document">
-                                    <input type="hidden" name="document_index" value="{{ document.index }}">
-                                    <button type="submit" class="chat-cgene-icon-button">X</button>
-                                </form>
-                            </article>
-                        {% empty %}
-                            <p class="chat-cgene-caption">Nenhum documento anexado.</p>
-                        {% endfor %}
-                    </div>
-
-                    {% if document_count %}
-                        <form method="post" action="{% url 'webchat:conversation' conversation.id %}">
-                            {% csrf_token %}
-                            <input type="hidden" name="action" value="clear_documents">
-                            <button type="submit" class="chat-cgene-button chat-cgene-button-danger">Remover todos os documentos</button>
-                        </form>
-                    {% endif %}
-                </section>
-
-                <hr class="chat-cgene-divider">
-
-                <section class="chat-cgene-section">
-                    <h2 class="chat-cgene-subheader">Configura&ccedil;&otilde;es</h2>
-                    <form method="post" action="{% url 'webchat:conversation' conversation.id %}" class="chat-cgene-stack">
-                        {% csrf_token %}
-                        <input type="hidden" name="action" value="update_sidebar">
-                        <label class="chat-cgene-label" for="temperature">Temperatura</label>
-                        <input id="temperature" name="temperature" type="range" min="0" max="1" step="0.1" value="{{ temperature }}" onchange="this.form.submit()">
-                        <div class="chat-cgene-caption">{{ temperature }}</div>
-                    </form>
-                </section>
-            </div>
-        </aside>
-
-        <button
-            type="button"
-            class="chat-cgene-sidebar-resizer"
-            id="chat-cgene-sidebar-resizer"
-            aria-label="Redimensionar barra lateral"
-            aria-orientation="vertical"
-            title="Arraste para redimensionar a barra lateral"
-        ></button>
-
-        <main class="chat-cgene-main">
-            {% if messages %}
-                <div class="chat-cgene-flash-list">
-                    {% for message in messages %}
-                        <div class="chat-cgene-flash chat-cgene-flash-{{ message.tags|default:'info' }}">{{ message }}</div>
-                    {% endfor %}
-                </div>
-            {% endif %}
-
-            <header class="chat-cgene-header">
-                <h1>{{ conversation.title|default:"Chat CGENE" }}</h1>
-                <p class="chat-cgene-subtitle">Converse normalmente ou anexe documentos pela caixa de mensagem.</p>
-            </header>
-
-            <section class="chat-cgene-messages">
-                {% for message in conversation_messages %}
-                    <article class="chat-cgene-message chat-cgene-message-{{ message.role }}"{% if forloop.last %} id="chat-cgene-last-message"{% endif %}>
-                        <div class="chat-cgene-avatar chat-cgene-avatar-{{ message.role }}" aria-hidden="true"></div>
-                        <div class="chat-cgene-message-body">
-                            <div class="chat-cgene-markdown">{{ message.content|render_markdown }}</div>
-                            {% if message.role == 'user' and message.metadata %}
-                                <div class="chat-cgene-caption">({{ message.metadata }})</div>
-                            {% endif %}
-                        </div>
-                    </article>
-                {% empty %}
-                    <div class="chat-cgene-empty-state">Nenhuma mensagem ainda.</div>
-                {% endfor %}
-
-                <article class="chat-cgene-message chat-cgene-message-user chat-cgene-pending-message" id="chat-cgene-pending-user-message" hidden>
-                    <div class="chat-cgene-avatar chat-cgene-avatar-user" aria-hidden="true"></div>
-                    <div class="chat-cgene-message-body">
-                        <div class="chat-cgene-markdown" id="chat-cgene-pending-user-content"></div>
-                    </div>
-                </article>
-
-                <article class="chat-cgene-message chat-cgene-message-assistant chat-cgene-pending-message" id="chat-cgene-processing-message" hidden>
-                    <div class="chat-cgene-avatar chat-cgene-avatar-assistant" aria-hidden="true"></div>
-                    <div class="chat-cgene-message-body">
-                        <div class="chat-processing">
-                            <span id="chat-cgene-processing-label">Processando pergunta</span>
-                            <span class="chat-processing-dots">
-                                <span></span><span></span><span></span>
-                            </span>
-                        </div>
-                        <div class="chat-processing-status" id="chat-cgene-processing-status" hidden></div>
-                    </div>
-                </article>
-            </section>
-
-            {% if has_last_assistant_message %}
-                <form method="post" action="{% url 'webchat:conversation' conversation.id %}" class="chat-cgene-inline-form">
-                    {% csrf_token %}
-                    <input type="hidden" name="action" value="delete_last_exchange">
-                    <button type="submit" class="chat-cgene-button">Deletar ultima pergunta e resposta</button>
-                </form>
-            {% endif %}
-
-            <form method="post" action="{% url 'webchat:conversation' conversation.id %}" enctype="multipart/form-data" class="chat-cgene-composer-shell" id="chat-cgene-composer-form">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="chat_submit">
-                <input type="hidden" name="prompt_snapshot" id="chat-cgene-prompt-snapshot" value="">
-                <input type="hidden" name="attachment_only_mode" id="chat-cgene-attachment-only-mode" value="0">
-                <div class="chat-cgene-composer-box">
-                    <div class="chat-cgene-composer-top-row">
-                        <div class="chat-cgene-prompt-stack">
-                            <textarea name="prompt" id="chat-cgene-prompt" placeholder="Digite sua mensagem..." class="chat-cgene-textarea"></textarea>
-                            <p class="chat-cgene-composer-hint">`Enter` envia. `Shift+Enter` quebra linha.</p>
-                        </div>
-                    </div>
-                    <div class="chat-cgene-composer-actions">
-                        <button type="submit" class="chat-cgene-button chat-cgene-button-primary chat-cgene-send-button" id="chat-cgene-send-button">Enviar</button>
-                        <div class="chat-cgene-attachment-group">
-                            <label for="chat-cgene-documents" class="chat-cgene-button chat-cgene-button-primary chat-cgene-file-trigger">Adicionar Documentos</label>
-                            <p class="chat-cgene-caption chat-cgene-file-note">Formatos permitidos: PDF, DOCX, XLSX, XLS, PPTX, ZIP, 7Z, RAR, TXT, MD, HTML, JSON, JSONL, CSV, PY e imagens.</p>
-                            <input type="file" id="chat-cgene-documents" name="documents" multiple class="chat-cgene-file-input" accept=".pdf,.docx,.xlsx,.xls,.pptx,.zip,.7z,.rar,.txt,.md,.html,.htm,.py,.pyw,.jsonl,.csv,.json,.png,.jpg,.jpeg,.bmp,.tif,.tiff,.webp">
-                        </div>
-                    </div>
-                </div>
-            </form>
-        </main>
-    </div>
+    {{ frontend_bootstrap|json_script:"chat-cgene-react-bootstrap" }}
+    <div id="chat-cgene-react-root"></div>
     <script>
         (() => {
-            const app = document.getElementById("chat-cgene-app");
-            const resizer = document.getElementById("chat-cgene-sidebar-resizer");
-            const sidebar = document.querySelector(".chat-cgene-sidebar");
-            const composerForm = document.getElementById("chat-cgene-composer-form");
-            const prompt = document.getElementById("chat-cgene-prompt");
-            const promptSnapshot = document.getElementById("chat-cgene-prompt-snapshot");
-            const attachmentOnlyMode = document.getElementById("chat-cgene-attachment-only-mode");
-            const pendingUserMessage = document.getElementById("chat-cgene-pending-user-message");
-            const pendingUserContent = document.getElementById("chat-cgene-pending-user-content");
-            const processingMessage = document.getElementById("chat-cgene-processing-message");
-            const processingLabel = document.getElementById("chat-cgene-processing-label");
-            const processingStatus = document.getElementById("chat-cgene-processing-status");
-            const messagesContainer = document.querySelector('.chat-cgene-messages');
+            let initialized = false;
 
-            if (!app) {
-                return;
-            }
-
-            const promptHeightKey = "chat-cgene-prompt-height";
-            const promptDraftKey = "chat-cgene-prompt-draft-{{ conversation.id }}";
-            const sidebarScrollKey = "chat-cgene-sidebar-scroll-top";
-            const chatScrollKey = "chat-cgene-scroll-to-last-message";
-            const storageKey = "chat-cgene-sidebar-width";
-            const minWidth = 280;
-            const maxWidth = 720;
-
-            const scrollChatToLastMessage = () => {
-                const lastMessage = document.getElementById("chat-cgene-last-message");
-                if (lastMessage) {
-                    const top = Math.max(0, window.scrollY + lastMessage.getBoundingClientRect().top - 24);
-                    window.scrollTo({ top, behavior: "auto" });
-                }
-            };
-
-            if (window.sessionStorage.getItem(chatScrollKey) === "1") {
-                history.scrollRestoration = "manual";
-
-                let restoreAttempts = 0;
-                const maxRestoreAttempts = 18;
-
-                const restoreLatestResponsePosition = () => {
-                    scrollChatToLastMessage();
-                    restoreAttempts += 1;
-
-                    if (restoreAttempts < maxRestoreAttempts) {
-                        window.setTimeout(restoreLatestResponsePosition, 120);
-                        return;
-                    }
-
-                    window.sessionStorage.removeItem(chatScrollKey);
-                    history.scrollRestoration = "auto";
-                };
-
-                restoreLatestResponsePosition();
-            }
-
-            if (composerForm && prompt) {
-                const fileInput = composerForm.querySelector('input[name="documents"]');
-                const savedPromptHeight = Number(window.localStorage.getItem(promptHeightKey));
-                if (!Number.isNaN(savedPromptHeight) && savedPromptHeight >= 96) {
-                    prompt.style.height = `${savedPromptHeight}px`;
+            const initialize = () => {
+                if (initialized) {
+                    return;
                 }
 
-                const savedPromptDraft = window.sessionStorage.getItem(promptDraftKey);
-                if (savedPromptDraft && !prompt.value) {
-                    prompt.value = savedPromptDraft;
-                    window.sessionStorage.removeItem(promptDraftKey);
+                const app = document.getElementById("chat-cgene-app");
+                const resizer = document.getElementById("chat-cgene-sidebar-resizer");
+                const sidebar = document.querySelector(".chat-cgene-sidebar");
+                const composerForm = document.getElementById("chat-cgene-composer-form");
+                const prompt = document.getElementById("chat-cgene-prompt");
+                const promptSnapshot = document.getElementById("chat-cgene-prompt-snapshot");
+                const attachmentOnlyMode = document.getElementById("chat-cgene-attachment-only-mode");
+                const pendingUserMessage = document.getElementById("chat-cgene-pending-user-message");
+                const pendingUserContent = document.getElementById("chat-cgene-pending-user-content");
+                const processingMessage = document.getElementById("chat-cgene-processing-message");
+                const processingLabel = document.getElementById("chat-cgene-processing-label");
+                const processingStatus = document.getElementById("chat-cgene-processing-status");
+                const messagesContainer = document.querySelector('.chat-cgene-messages');
+
+                if (!app) {
+                    return;
                 }
 
-                const rememberPromptHeight = () => {
-                    window.localStorage.setItem(promptHeightKey, String(prompt.offsetHeight));
-                };
+                initialized = true;
 
-                const clearAttachmentOnlyMode = () => {
-                    if (attachmentOnlyMode instanceof HTMLInputElement) {
-                        attachmentOnlyMode.value = "0";
+                const promptHeightKey = "chat-cgene-prompt-height";
+                const promptDraftKey = "chat-cgene-prompt-draft-{{ conversation.id }}";
+                const sidebarScrollKey = "chat-cgene-sidebar-scroll-top";
+                const chatScrollKey = "chat-cgene-scroll-to-last-message";
+                const storageKey = "chat-cgene-sidebar-width";
+                const minWidth = 280;
+                const maxWidth = 720;
+
+                const scrollChatToLastMessage = () => {
+                    const lastMessage = document.getElementById("chat-cgene-last-message");
+                    if (lastMessage) {
+                        const top = Math.max(0, window.scrollY + lastMessage.getBoundingClientRect().top - 24);
+                        window.scrollTo({ top, behavior: "auto" });
                     }
                 };
 
-                const escapeHtml = (value) => value
-                    .replaceAll('&', '&amp;')
-                    .replaceAll('<', '&lt;')
-                    .replaceAll('>', '&gt;')
-                    .replaceAll('"', '&quot;')
-                    .replaceAll("'", '&#39;');
+                if (window.sessionStorage.getItem(chatScrollKey) === "1") {
+                    history.scrollRestoration = "manual";
 
-                const showProcessingState = () => {
-                    const text = prompt.value.trim();
-                    const fileInput = composerForm.querySelector('input[name="documents"]');
-                    const hasFiles = fileInput instanceof HTMLInputElement && fileInput.files && fileInput.files.length > 0;
-                    const filesCount = fileInput instanceof HTMLInputElement && fileInput.files ? fileInput.files.length : 0;
-                    const isAttachmentOnly = hasFiles && !text;
+                    let restoreAttempts = 0;
+                    const maxRestoreAttempts = 18;
 
-                    if (!text && !hasFiles) {
-                        return false;
-                    }
+                    const restoreLatestResponsePosition = () => {
+                        scrollChatToLastMessage();
+                        restoreAttempts += 1;
 
-                    if (pendingUserMessage && pendingUserContent) {
-                        pendingUserContent.innerHTML = escapeHtml(text || 'Anexando arquivo...').replaceAll('\n', '<br>');
-                        pendingUserMessage.hidden = false;
-                    }
-
-                    if (processingMessage) {
-                        processingMessage.hidden = false;
-                    }
-
-                    if (processingLabel) {
-                        processingLabel.textContent = isAttachmentOnly ? 'Anexando documentos' : 'Processando pergunta';
-                    }
-
-                    if (processingStatus) {
-                        if (isAttachmentOnly) {
-                            processingStatus.hidden = false;
-                            processingStatus.textContent = `${filesCount} documento(s) selecionado(s). Preparando anexo...`;
-                        } else {
-                            processingStatus.hidden = true;
-                            processingStatus.textContent = '';
+                        if (restoreAttempts < maxRestoreAttempts) {
+                            window.setTimeout(restoreLatestResponsePosition, 120);
+                            return;
                         }
-                    }
 
-                    if (messagesContainer) {
-                        messagesContainer.querySelector('.chat-cgene-empty-state')?.setAttribute('hidden', 'hidden');
-                    }
+                        window.sessionStorage.removeItem(chatScrollKey);
+                        history.scrollRestoration = "auto";
+                    };
 
-                    if (promptSnapshot instanceof HTMLInputElement) {
-                        promptSnapshot.value = prompt.value;
-                    }
+                    restoreLatestResponsePosition();
+                }
 
-                    const submitButton = composerForm.querySelector('#chat-cgene-send-button');
-                    if (submitButton instanceof HTMLButtonElement) {
-                        submitButton.disabled = true;
-                    }
-
-                    prompt.value = '';
-                    prompt.focus();
-                    window.sessionStorage.setItem(chatScrollKey, "1");
-
-                    window.requestAnimationFrame(() => {
-                        pendingUserMessage?.scrollIntoView({ block: 'start', behavior: 'instant' });
-                    });
-
-                    return true;
-                };
-
-                const submitSelectedFiles = () => {
-                    if (!(fileInput instanceof HTMLInputElement) || !fileInput.files || fileInput.files.length === 0) {
-                        return;
-                    }
-
-                    if (prompt.value) {
-                        window.sessionStorage.setItem(promptDraftKey, prompt.value);
-                    }
-
-                    if (attachmentOnlyMode instanceof HTMLInputElement) {
-                        attachmentOnlyMode.value = "1";
-                    }
-
-                    rememberPromptHeight();
-                    showProcessingState();
-                    composerForm.requestSubmit();
-                };
-
-                prompt.addEventListener("mouseup", rememberPromptHeight);
-                prompt.addEventListener("keyup", rememberPromptHeight);
-                fileInput?.addEventListener("change", submitSelectedFiles);
-
-                prompt.addEventListener("keydown", (event) => {
-                    if (event.key !== "Enter" || event.shiftKey) {
-                        return;
-                    }
-
-                    event.preventDefault();
-                    const text = prompt.value.trim();
+                if (composerForm && prompt) {
                     const fileInput = composerForm.querySelector('input[name="documents"]');
-                    const hasFiles = fileInput instanceof HTMLInputElement && fileInput.files && fileInput.files.length > 0;
-
-                    if (!text && !hasFiles) {
-                        return;
+                    const savedPromptHeight = Number(window.localStorage.getItem(promptHeightKey));
+                    if (!Number.isNaN(savedPromptHeight) && savedPromptHeight >= 96) {
+                        prompt.style.height = `${savedPromptHeight}px`;
                     }
 
-                    window.sessionStorage.removeItem(promptDraftKey);
-                    clearAttachmentOnlyMode();
-                    rememberPromptHeight();
-                    showProcessingState();
-                    composerForm.requestSubmit();
-                });
-
-                composerForm.addEventListener("submit", rememberPromptHeight);
-                composerForm.addEventListener("submit", () => {
-                    if (!(attachmentOnlyMode instanceof HTMLInputElement) || attachmentOnlyMode.value !== "1") {
+                    const savedPromptDraft = window.sessionStorage.getItem(promptDraftKey);
+                    if (savedPromptDraft && !prompt.value) {
+                        prompt.value = savedPromptDraft;
                         window.sessionStorage.removeItem(promptDraftKey);
                     }
-                    showProcessingState();
-                });
-            }
 
-            if (sidebar) {
-                const savedScrollTop = Number(window.localStorage.getItem(sidebarScrollKey));
-                const restoreSidebarScroll = () => {
-                    if (!Number.isNaN(savedScrollTop) && savedScrollTop > 0) {
-                        sidebar.scrollTop = savedScrollTop;
-                    }
-                };
+                    const rememberPromptHeight = () => {
+                        window.localStorage.setItem(promptHeightKey, String(prompt.offsetHeight));
+                    };
 
-                restoreSidebarScroll();
-                window.requestAnimationFrame(() => {
+                    const clearAttachmentOnlyMode = () => {
+                        if (attachmentOnlyMode instanceof HTMLInputElement) {
+                            attachmentOnlyMode.value = "0";
+                        }
+                    };
+
+                    const escapeHtml = (value) => value
+                        .replaceAll('&', '&amp;')
+                        .replaceAll('<', '&lt;')
+                        .replaceAll('>', '&gt;')
+                        .replaceAll('"', '&quot;')
+                        .replaceAll("'", '&#39;');
+
+                    const showProcessingState = () => {
+                        const text = prompt.value.trim();
+                        const currentFileInput = composerForm.querySelector('input[name="documents"]');
+                        const hasFiles = currentFileInput instanceof HTMLInputElement && currentFileInput.files && currentFileInput.files.length > 0;
+                        const filesCount = currentFileInput instanceof HTMLInputElement && currentFileInput.files ? currentFileInput.files.length : 0;
+                        const isAttachmentOnly = hasFiles && !text;
+
+                        if (!text && !hasFiles) {
+                            return false;
+                        }
+
+                        if (pendingUserMessage && pendingUserContent) {
+                            pendingUserContent.innerHTML = escapeHtml(text || 'Anexando arquivo...').replaceAll('\n', '<br>');
+                            pendingUserMessage.hidden = false;
+                        }
+
+                        if (processingMessage) {
+                            processingMessage.hidden = false;
+                        }
+
+                        if (processingLabel) {
+                            processingLabel.textContent = isAttachmentOnly ? 'Anexando documentos' : 'Processando pergunta';
+                        }
+
+                        if (processingStatus) {
+                            if (isAttachmentOnly) {
+                                processingStatus.hidden = false;
+                                processingStatus.textContent = `${filesCount} documento(s) selecionado(s). Preparando anexo...`;
+                            } else {
+                                processingStatus.hidden = true;
+                                processingStatus.textContent = '';
+                            }
+                        }
+
+                        if (messagesContainer) {
+                            messagesContainer.querySelector('.chat-cgene-empty-state')?.setAttribute('hidden', 'hidden');
+                        }
+
+                        if (promptSnapshot instanceof HTMLInputElement) {
+                            promptSnapshot.value = prompt.value;
+                        }
+
+                        const submitButton = composerForm.querySelector('#chat-cgene-send-button');
+                        if (submitButton instanceof HTMLButtonElement) {
+                            submitButton.disabled = true;
+                        }
+
+                        prompt.value = '';
+                        prompt.focus();
+                        window.sessionStorage.setItem(chatScrollKey, "1");
+
+                        window.requestAnimationFrame(() => {
+                            pendingUserMessage?.scrollIntoView({ block: 'start', behavior: 'instant' });
+                        });
+
+                        return true;
+                    };
+
+                    const submitSelectedFiles = () => {
+                        if (!(fileInput instanceof HTMLInputElement) || !fileInput.files || fileInput.files.length === 0) {
+                            return;
+                        }
+
+                        if (prompt.value) {
+                            window.sessionStorage.setItem(promptDraftKey, prompt.value);
+                        }
+
+                        if (attachmentOnlyMode instanceof HTMLInputElement) {
+                            attachmentOnlyMode.value = "1";
+                        }
+
+                        rememberPromptHeight();
+                        showProcessingState();
+                        composerForm.requestSubmit();
+                    };
+
+                    prompt.addEventListener("mouseup", rememberPromptHeight);
+                    prompt.addEventListener("keyup", rememberPromptHeight);
+                    fileInput?.addEventListener("change", submitSelectedFiles);
+
+                    prompt.addEventListener("keydown", (event) => {
+                        if (event.key !== "Enter" || event.shiftKey) {
+                            return;
+                        }
+
+                        event.preventDefault();
+                        const text = prompt.value.trim();
+                        const currentFileInput = composerForm.querySelector('input[name="documents"]');
+                        const hasFiles = currentFileInput instanceof HTMLInputElement && currentFileInput.files && currentFileInput.files.length > 0;
+
+                        if (!text && !hasFiles) {
+                            return;
+                        }
+
+                        window.sessionStorage.removeItem(promptDraftKey);
+                        clearAttachmentOnlyMode();
+                        rememberPromptHeight();
+                        showProcessingState();
+                        composerForm.requestSubmit();
+                    });
+
+                    composerForm.addEventListener("submit", rememberPromptHeight);
+                    composerForm.addEventListener("submit", () => {
+                        if (!(attachmentOnlyMode instanceof HTMLInputElement) || attachmentOnlyMode.value !== "1") {
+                            window.sessionStorage.removeItem(promptDraftKey);
+                        }
+                        showProcessingState();
+                    });
+                }
+
+                if (sidebar) {
+                    const savedScrollTop = Number(window.localStorage.getItem(sidebarScrollKey));
+                    const restoreSidebarScroll = () => {
+                        if (!Number.isNaN(savedScrollTop) && savedScrollTop > 0) {
+                            sidebar.scrollTop = savedScrollTop;
+                        }
+                    };
+
                     restoreSidebarScroll();
-                    window.requestAnimationFrame(restoreSidebarScroll);
-                });
-                window.addEventListener("load", restoreSidebarScroll, { once: true });
+                    window.requestAnimationFrame(() => {
+                        restoreSidebarScroll();
+                        window.requestAnimationFrame(restoreSidebarScroll);
+                    });
+                    window.addEventListener("load", restoreSidebarScroll, { once: true });
 
-                const rememberSidebarScroll = () => {
-                    window.localStorage.setItem(sidebarScrollKey, String(sidebar.scrollTop));
+                    const rememberSidebarScroll = () => {
+                        window.localStorage.setItem(sidebarScrollKey, String(sidebar.scrollTop));
+                    };
+
+                    sidebar.addEventListener("scroll", rememberSidebarScroll, { passive: true });
+                    document.querySelectorAll(".chat-cgene-sidebar form").forEach((form) => {
+                        form.addEventListener("submit", rememberSidebarScroll);
+                    });
+                }
+
+                if (!resizer || window.innerWidth <= 1100) {
+                    return;
+                }
+
+                const setSidebarWidth = (width) => {
+                    const bounded = Math.min(maxWidth, Math.max(minWidth, width));
+                    app.style.setProperty("--chat-cgene-sidebar-width", `${bounded}px`);
+                    window.localStorage.setItem(storageKey, String(bounded));
                 };
 
-                sidebar.addEventListener("scroll", rememberSidebarScroll, { passive: true });
-                document.querySelectorAll(".chat-cgene-sidebar form").forEach((form) => {
-                    form.addEventListener("submit", rememberSidebarScroll);
+                const savedWidth = Number(window.localStorage.getItem(storageKey));
+                if (!Number.isNaN(savedWidth) && savedWidth) {
+                    setSidebarWidth(savedWidth);
+                }
+
+                let isDragging = false;
+
+                const stopDragging = () => {
+                    if (!isDragging) {
+                        return;
+                    }
+
+                    isDragging = false;
+                    document.body.classList.remove("chat-cgene-resizing");
+                };
+
+                const onPointerMove = (event) => {
+                    if (!isDragging) {
+                        return;
+                    }
+
+                    setSidebarWidth(event.clientX);
+                };
+
+                resizer.addEventListener("pointerdown", (event) => {
+                    isDragging = true;
+                    document.body.classList.add("chat-cgene-resizing");
+                    resizer.setPointerCapture(event.pointerId);
+                    event.preventDefault();
                 });
-            }
 
-            if (!resizer || window.innerWidth <= 1100) {
-                return;
-            }
-
-            const setSidebarWidth = (width) => {
-                const bounded = Math.min(maxWidth, Math.max(minWidth, width));
-                app.style.setProperty("--chat-cgene-sidebar-width", `${bounded}px`);
-                window.localStorage.setItem(storageKey, String(bounded));
+                resizer.addEventListener("pointermove", onPointerMove);
+                resizer.addEventListener("pointerup", stopDragging);
+                resizer.addEventListener("pointercancel", stopDragging);
+                window.addEventListener("pointerup", stopDragging);
             };
 
-            const savedWidth = Number(window.localStorage.getItem(storageKey));
-            if (!Number.isNaN(savedWidth) && savedWidth) {
-                setSidebarWidth(savedWidth);
+            if (document.getElementById("chat-cgene-app")) {
+                initialize();
             }
 
-            let isDragging = false;
-
-            const stopDragging = () => {
-                if (!isDragging) {
-                    return;
-                }
-
-                isDragging = false;
-                document.body.classList.remove("chat-cgene-resizing");
-            };
-
-            const onPointerMove = (event) => {
-                if (!isDragging) {
-                    return;
-                }
-
-                setSidebarWidth(event.clientX);
-            };
-
-            resizer.addEventListener("pointerdown", (event) => {
-                isDragging = true;
-                document.body.classList.add("chat-cgene-resizing");
-                resizer.setPointerCapture(event.pointerId);
-                event.preventDefault();
-            });
-
-            resizer.addEventListener("pointermove", onPointerMove);
-            resizer.addEventListener("pointerup", stopDragging);
-            resizer.addEventListener("pointercancel", stopDragging);
-            window.addEventListener("pointerup", stopDragging);
+            window.addEventListener("chat-cgene-react-ready", initialize, { once: true });
             window.addEventListener("resize", () => {
                 if (window.innerWidth <= 1100) {
                     app.style.removeProperty("--chat-cgene-sidebar-width");
