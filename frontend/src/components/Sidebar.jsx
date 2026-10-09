@@ -29,6 +29,27 @@ async function submitSidebarAsync(event, bootstrap, setBootstrap) {
   }
 }
 
+async function submitDocumentActionAsync(form, bootstrap, setBootstrap) {
+  const formData = new FormData(form);
+  const response = await fetch(bootstrap.api.documentActionUrl, {
+    method: 'POST',
+    body: formData,
+    headers: {
+      'X-Requested-With': 'fetch',
+    },
+    credentials: 'same-origin',
+  });
+
+  if (!response.ok) {
+    throw new Error(`Falha ao atualizar documentos: ${response.status}`);
+  }
+
+  const payload = await response.json();
+  if (payload?.bootstrap) {
+    setBootstrap(payload.bootstrap);
+  }
+}
+
 export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
   const { conversation, conversations, csrfToken, documents, downloads, indexableConversations, sidebar, ui } = bootstrap;
   const actionUrl = conversation.url;
@@ -40,6 +61,17 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
     } catch (error) {
       console.error(error);
       fallbackForm?.requestSubmit();
+    }
+  };
+
+  const handleDocumentSubmit = async (event) => {
+    event.preventDefault();
+    const fallbackForm = event.currentTarget;
+    try {
+      await submitDocumentActionAsync(fallbackForm, bootstrap, setBootstrap);
+    } catch (error) {
+      console.error(error);
+      fallbackForm.submit();
     }
   };
 
@@ -255,13 +287,13 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
 
             {documents?.length ? (
               <div className="chat-cgene-bulk-actions">
-                <form method="post" action={actionUrl}>
+                <form method="post" action={actionUrl} onSubmit={handleDocumentSubmit}>
                   <CsrfToken token={csrfToken} />
                   <HiddenInput name="action" value="set_all_documents_enabled" />
                   <HiddenInput name="enabled" value="1" />
                   <button type="submit" className="chat-cgene-button">{TEXT.ativaTodos}</button>
                 </form>
-                <form method="post" action={actionUrl}>
+                <form method="post" action={actionUrl} onSubmit={handleDocumentSubmit}>
                   <CsrfToken token={csrfToken} />
                   <HiddenInput name="action" value="set_all_documents_enabled" />
                   <HiddenInput name="enabled" value="0" />
@@ -273,7 +305,7 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
             <div className="chat-cgene-document-list">
               {documents?.length ? documents.map((document) => (
                 <article className="chat-cgene-document-item" key={`${document.index}-${document.name}`}>
-                  <form method="post" action={actionUrl} className="chat-cgene-document-toggle">
+                  <form method="post" action={actionUrl} className="chat-cgene-document-toggle" onSubmit={handleDocumentSubmit}>
                     <CsrfToken token={csrfToken} />
                     <HiddenInput name="action" value="toggle_document" />
                     <HiddenInput name="document_index" value={document.index} />
@@ -286,7 +318,7 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
                     <div className="chat-cgene-attached-document">{document.name}</div>
                     <div className="chat-cgene-attached-document-meta">{`${document.tokens_estimated} tokens estimados | ${document.backend_label}${document.note ? ` | ${document.note}` : ''}`}</div>
                   </div>
-                  <form method="post" action={actionUrl}>
+                  <form method="post" action={actionUrl} onSubmit={handleDocumentSubmit}>
                     <CsrfToken token={csrfToken} />
                     <HiddenInput name="action" value="remove_document" />
                     <HiddenInput name="document_index" value={document.index} />
@@ -297,7 +329,7 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
             </div>
 
             {documents?.length ? (
-              <form method="post" action={actionUrl}>
+              <form method="post" action={actionUrl} onSubmit={handleDocumentSubmit}>
                 <CsrfToken token={csrfToken} />
                 <HiddenInput name="action" value="clear_documents" />
                 <button type="submit" className="chat-cgene-button chat-cgene-button-danger">{TEXT.clearDocuments}</button>

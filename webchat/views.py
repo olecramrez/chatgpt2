@@ -365,6 +365,43 @@ def _handle_sidebar_update_json(request: HttpRequest, conversation: dict) -> Jso
 	)
 
 
+def _handle_document_action_json(request: HttpRequest, conversation: dict) -> JsonResponse:
+	action = request.POST.get("action", "")
+
+	if action == "toggle_document":
+		try:
+			document_index = int(request.POST.get("document_index", "-1"))
+		except ValueError:
+			document_index = -1
+		set_document_enabled(conversation, document_index, _bool_from_post(request, "enabled"))
+
+	elif action == "set_all_documents_enabled":
+		set_all_documents_enabled(conversation, _bool_from_post(request, "enabled"))
+
+	elif action == "remove_document":
+		try:
+			document_index = int(request.POST.get("document_index", "-1"))
+		except ValueError:
+			document_index = -1
+		remove_document(conversation, document_index)
+
+	elif action == "clear_documents":
+		clear_all_documents(conversation)
+
+	else:
+		return JsonResponse({"ok": False, "error": "Acao de documento invalida."}, status=400)
+
+	context = _build_context(request, conversation)
+	return JsonResponse(
+		{
+			"ok": True,
+			"conversationId": conversation["id"],
+			"flashMessages": _serialize_flash_messages(request),
+			"bootstrap": context["frontend_bootstrap"],
+		}
+	)
+
+
 def _handle_action(request: HttpRequest, conversation: dict) -> HttpResponseRedirect:
 	action = request.POST.get("action", "")
 
@@ -541,6 +578,7 @@ def _build_frontend_bootstrap(
 		"api": {
 			"chatSubmitUrl": reverse("webchat:chat_submit_json", args=[conversation.get("id", "")]),
 			"sidebarUpdateUrl": reverse("webchat:sidebar_update_json", args=[conversation.get("id", "")]),
+			"documentActionUrl": reverse("webchat:document_action_json", args=[conversation.get("id", "")]),
 		},
 		"conversation": {
 			"id": conversation.get("id", ""),
@@ -699,6 +737,13 @@ def sidebar_update_json_view(request: HttpRequest, conversation_id: str) -> Json
 	conversation = _get_current_conversation(request, conversation_id)
 	_set_active_conversation_id(request, conversation["id"])
 	return _handle_sidebar_update_json(request, conversation)
+
+
+@require_http_methods(["POST"])
+def document_action_json_view(request: HttpRequest, conversation_id: str) -> JsonResponse:
+	conversation = _get_current_conversation(request, conversation_id)
+	_set_active_conversation_id(request, conversation["id"])
+	return _handle_document_action_json(request, conversation)
 
 
 @require_http_methods(["GET"])
