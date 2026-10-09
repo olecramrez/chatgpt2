@@ -358,9 +358,9 @@ details summary {
 
 .chat-cgene-main {
     display: grid;
-    grid-template-rows: auto 1fr auto auto;
-    min-height: 100vh;
-    padding: 1.25rem 2rem 2rem;
+    grid-template-rows: auto auto auto auto;
+    min-height: 0;
+    padding: 1.25rem 2rem 0;
 }
 
 .chat-cgene-header h1 {
@@ -552,7 +552,7 @@ details summary {
 .chat-cgene-composer-shell {
     position: sticky;
     bottom: 0;
-    padding-top: 1rem;
+    padding-top: 0.5rem;
     background: linear-gradient(180deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.98) 15%);
 }
 
@@ -670,13 +670,13 @@ details summary {
     }
 
     .chat-cgene-main {
-        padding: 1rem;
+        padding: 1rem 1rem 0;
     }
 }
 
 @media (max-width: 700px) {
     .chat-cgene-main {
-        padding: 0.9rem;
+        padding: 0.9rem 0.9rem 0;
     }
 
     .chat-cgene-composer-actions {
