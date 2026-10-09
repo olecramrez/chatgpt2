@@ -29,8 +29,4 @@ if (rootElement) {
       <App bootstrap={bootstrap} />
     </React.StrictMode>,
   );
-
-  window.requestAnimationFrame(() => {
-    window.dispatchEvent(new Event('chat-cgene-react-ready'));
-  });
 }

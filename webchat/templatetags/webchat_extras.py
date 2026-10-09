@@ -65,6 +65,7 @@ def webchat_frontend_assets() -> str:
     dev_entrypoint = getattr(settings, "FRONTEND_DEV_ENTRYPOINT", "src/main.jsx")
     build_entrypoint = getattr(settings, "FRONTEND_BUILD_ENTRYPOINT", "index.html")
     static_subdir = getattr(settings, "FRONTEND_STATIC_SUBDIR", "frontend")
+    global_version = '20261009-4'
 
     if dev_server_url:
         return mark_safe(
@@ -97,18 +98,18 @@ def webchat_frontend_assets() -> str:
         imported_file = imported_entry.get("file") if imported_entry else ""
         if imported_file:
             tags.append(
-                f'<link rel="modulepreload" href="{static(f"{static_subdir}/{imported_file}")}?v={asset_version}">' 
+                f'<link rel="modulepreload" href="{static(f"{static_subdir}/{imported_file}")}?v={global_version}-{asset_version}">' 
             )
 
     for css_file in entry.get("css", []):
         tags.append(
-            f'<link rel="stylesheet" href="{static(f"{static_subdir}/{css_file}")}?v={asset_version}">' 
+            f'<link rel="stylesheet" href="{static(f"{static_subdir}/{css_file}")}?v={global_version}-{asset_version}">' 
         )
 
     entry_file = entry.get("file")
     if entry_file:
         tags.append(
-            f'<script type="module" src="{static(f"{static_subdir}/{entry_file}")}?v={asset_version}"></script>'
+            f'<script type="module" src="{static(f"{static_subdir}/{entry_file}")}?v={global_version}-{asset_version}"></script>'
         )
 
     return mark_safe("\n".join(tags))
