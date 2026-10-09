@@ -23,7 +23,7 @@ export default function App({ bootstrap }) {
 
   return (
     <div className="chat-cgene-app" id="chat-cgene-app" ref={appRef}>
-      <Sidebar bootstrap={currentBootstrap} sidebarRef={sidebarRef} />
+      <Sidebar bootstrap={currentBootstrap} sidebarRef={sidebarRef} setBootstrap={setCurrentBootstrap} />
       <button
         type="button"
         className="chat-cgene-sidebar-resizer"

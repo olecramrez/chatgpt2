@@ -1,10 +1,47 @@
 import { TEXT } from '../constants';
-import { autoSubmit, renderOcrCaption } from '../utils/forms';
+import { buildSidebarFormData, renderOcrCaption } from '../utils/forms';
 import { CsrfToken, HiddenInput } from './FormBits';
 
-export function Sidebar({ bootstrap, sidebarRef }) {
+async function submitSidebarAsync(event, bootstrap, setBootstrap) {
+  const changedField = event.currentTarget;
+  const form = changedField.form;
+  if (!(form instanceof HTMLFormElement)) {
+    return;
+  }
+
+  const formData = buildSidebarFormData(form, changedField);
+  const response = await fetch(bootstrap.api.sidebarUpdateUrl, {
+    method: 'POST',
+    body: formData,
+    headers: {
+      'X-Requested-With': 'fetch',
+    },
+    credentials: 'same-origin',
+  });
+
+  if (!response.ok) {
+    throw new Error(`Falha ao atualizar preferencias: ${response.status}`);
+  }
+
+  const payload = await response.json();
+  if (payload?.bootstrap) {
+    setBootstrap(payload.bootstrap);
+  }
+}
+
+export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
   const { conversation, conversations, csrfToken, documents, downloads, indexableConversations, sidebar, ui } = bootstrap;
   const actionUrl = conversation.url;
+
+  const handleSidebarChange = async (event) => {
+    const fallbackForm = event.currentTarget?.form;
+    try {
+      await submitSidebarAsync(event, bootstrap, setBootstrap);
+    } catch (error) {
+      console.error(error);
+      fallbackForm?.requestSubmit();
+    }
+  };
 
   return (
     <div ref={sidebarRef}>
@@ -19,7 +56,7 @@ export function Sidebar({ bootstrap, sidebarRef }) {
               <CsrfToken token={csrfToken} />
               <HiddenInput name="action" value="update_sidebar" />
               <label className="chat-cgene-label" htmlFor="model">{TEXT.model}</label>
-              <select id="model" name="model" className="chat-cgene-select" defaultValue={sidebar.model} onChange={autoSubmit}>
+              <select id="model" name="model" className="chat-cgene-select" defaultValue={sidebar.model} onChange={handleSidebarChange}>
                 {sidebar.models?.map((model) => (
                   <option key={model} value={model}>{model}</option>
                 ))}
@@ -36,7 +73,7 @@ export function Sidebar({ bootstrap, sidebarRef }) {
                         name="reasoning_effort"
                         value={option}
                         defaultChecked={sidebar.reasoningEffort === option}
-                        onChange={autoSubmit}
+                        onChange={handleSidebarChange}
                       />
                       <span>{option}</span>
                     </label>
@@ -56,7 +93,7 @@ export function Sidebar({ bootstrap, sidebarRef }) {
                 name="document_ocr_mode"
                 className="chat-cgene-select"
                 defaultValue={sidebar.documentOcrMode}
-                onChange={autoSubmit}
+                onChange={handleSidebarChange}
               >
                 {sidebar.ocrModeOptions?.map((option) => (
                   <option key={option.value} value={option.value}>{option.label}</option>
@@ -151,7 +188,7 @@ export function Sidebar({ bootstrap, sidebarRef }) {
               <HiddenInput name="action" value="update_sidebar" />
               <HiddenInput name="split_large_file" value="0" />
               <label className="chat-cgene-checkbox-line">
-                <input type="checkbox" name="split_large_file" value="1" defaultChecked={sidebar.splitLargeFile} onChange={autoSubmit} />
+                <input type="checkbox" name="split_large_file" value="1" defaultChecked={sidebar.splitLargeFile} onChange={handleSidebarChange} />
                 <span>{TEXT.splitLargeFile}</span>
               </label>
               {sidebar.splitLargeFile ? (
@@ -163,7 +200,7 @@ export function Sidebar({ bootstrap, sidebarRef }) {
                         name="file_split_max_tokens"
                         value={option.label}
                         defaultChecked={sidebar.selectedSplitLabel === option.label}
-                        onChange={autoSubmit}
+                        onChange={handleSidebarChange}
                       />
                       <span>{option.label}</span>
                     </label>
@@ -184,7 +221,7 @@ export function Sidebar({ bootstrap, sidebarRef }) {
                       name="index_previous_conversations"
                       value="1"
                       defaultChecked={sidebar.indexPreviousConversations}
-                      onChange={autoSubmit}
+                      onChange={handleSidebarChange}
                     />
                     <span>{TEXT.indexPrevious}</span>
                   </label>
@@ -276,7 +313,7 @@ export function Sidebar({ bootstrap, sidebarRef }) {
               <CsrfToken token={csrfToken} />
               <HiddenInput name="action" value="update_sidebar" />
               <label className="chat-cgene-label" htmlFor="temperature">{TEXT.settingsTemperature}</label>
-              <input id="temperature" name="temperature" type="range" min="0" max="1" step="0.1" defaultValue={sidebar.temperature} onChange={autoSubmit} />
+              <input id="temperature" name="temperature" type="range" min="0" max="1" step="0.1" defaultValue={sidebar.temperature} onChange={handleSidebarChange} />
               <div className="chat-cgene-caption">{sidebar.temperature}</div>
             </form>
           </section>

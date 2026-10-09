@@ -352,6 +352,19 @@ def _handle_chat_action_json(request: HttpRequest, conversation: dict) -> JsonRe
 	)
 
 
+def _handle_sidebar_update_json(request: HttpRequest, conversation: dict) -> JsonResponse:
+	_update_sidebar_preferences(request)
+	context = _build_context(request, conversation)
+	return JsonResponse(
+		{
+			"ok": True,
+			"conversationId": conversation["id"],
+			"flashMessages": _serialize_flash_messages(request),
+			"bootstrap": context["frontend_bootstrap"],
+		}
+	)
+
+
 def _handle_action(request: HttpRequest, conversation: dict) -> HttpResponseRedirect:
 	action = request.POST.get("action", "")
 
@@ -527,6 +540,7 @@ def _build_frontend_bootstrap(
 		"flashMessages": flash_messages,
 		"api": {
 			"chatSubmitUrl": reverse("webchat:chat_submit_json", args=[conversation.get("id", "")]),
+			"sidebarUpdateUrl": reverse("webchat:sidebar_update_json", args=[conversation.get("id", "")]),
 		},
 		"conversation": {
 			"id": conversation.get("id", ""),
@@ -678,6 +692,13 @@ def chat_submit_json_view(request: HttpRequest, conversation_id: str) -> JsonRes
 	conversation = _get_current_conversation(request, conversation_id)
 	_set_active_conversation_id(request, conversation["id"])
 	return _handle_chat_action_json(request, conversation)
+
+
+@require_http_methods(["POST"])
+def sidebar_update_json_view(request: HttpRequest, conversation_id: str) -> JsonResponse:
+	conversation = _get_current_conversation(request, conversation_id)
+	_set_active_conversation_id(request, conversation["id"])
+	return _handle_sidebar_update_json(request, conversation)
 
 
 @require_http_methods(["GET"])
