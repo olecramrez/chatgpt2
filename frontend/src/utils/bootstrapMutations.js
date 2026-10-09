@@ -1,9 +1,11 @@
 export async function requestBootstrapUpdate(url, { method = 'POST', body, setBootstrap } = {}) {
+  const csrfToken = document.querySelector('[name="csrfmiddlewaretoken"]')?.value || '';
   const response = await fetch(url, {
     method,
     body,
     headers: {
       'X-Requested-With': 'fetch',
+      ...(csrfToken ? { 'X-CSRFToken': csrfToken } : {}),
     },
     credentials: 'same-origin',
   });
