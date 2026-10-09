@@ -1,6 +1,4 @@
-streamlit
 openai
-requests
 pymupdf
 pytesseract
 pillow
@@ -10,3 +8,6 @@ pandas
 openpyxl
 tabulate
 tiktoken
+django
+markdown
+bleach

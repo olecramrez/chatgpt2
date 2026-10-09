@@ -4,7 +4,7 @@ from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent
 PROJECT_ENV = ROOT_DIR / ".env"
-USER_ENV = Path.home() / ".chatdie.env"
+USER_ENV = Path.home() / ".chat_cgene.env"
 
 
 def load_env_file(env_path: Path, override: bool = True) -> None:
@@ -25,25 +25,33 @@ def load_env_file(env_path: Path, override: bool = True) -> None:
             os.environ[key] = value
 
 
-def load_chatdie_env() -> None:
+def load_chat_cgene_env() -> None:
     if USER_ENV.exists():
         load_env_file(USER_ENV, override=True)
     else:
         load_env_file(PROJECT_ENV, override=True)
 
 
-load_chatdie_env()
+def env_flag(name: str, default: bool = False) -> bool:
+    raw_value = os.getenv(name)
+    if raw_value is None:
+        return default
+    return str(raw_value).strip().lower() in {"1", "true", "yes", "y", "on"}
 
-BASE_URL = os.getenv(
-    "OPENAI_BASE_URL",
-    "https://llm-runai-die.cgu.gov.br/v1",
+
+load_chat_cgene_env()
+
+BASE_URL = (
+    os.getenv("OPENAI_BASE_URL")
+    or os.getenv("LIA_ENDPOINT")
+    or "https://llm-runai-die.cgu.gov.br/v1"
 )
 
-API_KEY = os.getenv("OPENAI_API_KEY", "dummy")
+API_KEY = os.getenv("OPENAI_API_KEY") or os.getenv("LIA_API_KEY") or "dummy"
 
 DEFAULT_MODEL = os.getenv(
     "OPENAI_MODEL",
-    os.getenv("LIA_LLM_MODEL", "gpt-5.4"),
+    os.getenv("LIA_LLM_MODEL", "deepseek-ai/DeepSeek-V4-Flash"),
 )
 
 MAX_CONTEXT_TOKENS = 500_000
@@ -92,3 +100,16 @@ TESSDATA_DIR = next(
     ),
     TESSDATA_CANDIDATES[0],
 )
+
+
+# OCR do Mistral para PDFs e imagens.
+MISTRAL_OCR_ENABLED = env_flag("MISTRAL_OCR_ENABLED", True)
+MISTRAL_OCR_URL = os.getenv(
+    "MISTRAL_OCR_URL",
+    "https://lia-api.cgu.gov.br/api/resources/mistral/ocr/DiretoGpt?allow_only_entraid=false",
+)
+MISTRAL_OCR_MODEL = os.getenv("MISTRAL_OCR_MODEL", "mistral-document-ai-2505")
+MISTRAL_OCR_INSECURE = env_flag("MISTRAL_OCR_INSECURE", False)
+MISTRAL_OCR_TIMEOUT_SECONDS = int(os.getenv("MISTRAL_OCR_TIMEOUT_SECONDS", "300"))
+MISTRAL_OCR_MAX_FILE_MB = int(os.getenv("MISTRAL_OCR_MAX_FILE_MB", "28"))
+MISTRAL_OCR_MAX_PAGES_PER_PART = int(os.getenv("MISTRAL_OCR_MAX_PAGES_PER_PART", "30"))

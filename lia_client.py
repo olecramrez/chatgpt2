@@ -4,7 +4,7 @@ import time
 
 import requests
 
-from config import load_chatdie_env
+from config import load_chat_cgene_env
 
 # =====================================================
 # CONFIG DE AMBIENTE (CARREGADA EM TEMPO DE USO)
@@ -12,11 +12,15 @@ from config import load_chatdie_env
 
 DEFAULT_API_VERSION = "2024-10-21"
 DEFAULT_BASE_URL = "https://lia-api.cgu.gov.br/api/resources/DiretoGpt"
-DEFAULT_LLM_MODEL = "gpt-5.4"
+DEFAULT_CHAT_BASE_URL = "https://lia-api.cgu.gov.br/api/resources/Individual/cgu"
+DEFAULT_LLM_MODEL = "deepseek-ai/DeepSeek-V4-Flash"
 DISABLED_LLM_MODELS = set()
 DEFAULT_EMBED_MODEL = "text-embedding-3-small"
 MIN_O3_API_VERSION = "2024-12-01-preview"
 MIN_GPT5_API_VERSION = "2025-04-01-preview"
+DEFAULT_CONNECT_TIMEOUT_SECONDS = 30
+DEFAULT_LLM_TIMEOUT_SECONDS = 1200
+DEFAULT_EMBED_TIMEOUT_SECONDS = 120
 
 
 class LIAClientError(Exception):
@@ -33,23 +37,71 @@ class ContentFilterError(LIAClientError):
 
 def _load_runtime_config():
 
-    load_chatdie_env()
+    load_chat_cgene_env()
 
-    api_key = (os.getenv("LIA_API_KEY") or "").strip()
+    deepseek_api_key = (os.getenv("LIA_API_KEY") or "").strip()
+    gpt_api_key = (
+        os.getenv("LIA_GPT_API_KEY")
+        or os.getenv("OPENAI_API_KEY")
+        or ""
+    ).strip()
 
-    if not api_key:
+    if not deepseek_api_key and not gpt_api_key:
         raise ValueError("LIA_API_KEY nao definida no .env")
 
     return {
         "api_version": os.getenv("LIA_API_VERSION", DEFAULT_API_VERSION),
+        "gpt_api_version": os.getenv("LIA_GPT_API_VERSION", MIN_GPT5_API_VERSION),
         "base_url": os.getenv("LIA_ENDPOINT", DEFAULT_BASE_URL),
+        "chat_base_url": os.getenv("LIA_CHAT_ENDPOINT") or os.getenv("LIA_ENDPOINT") or DEFAULT_CHAT_BASE_URL,
+        "gpt_base_url": os.getenv("LIA_GPT_ENDPOINT") or os.getenv("LIA_EMBED_ENDPOINT") or DEFAULT_BASE_URL,
+        "embed_base_url": os.getenv("LIA_EMBED_ENDPOINT") or os.getenv("LIA_ENDPOINT") or DEFAULT_BASE_URL,
         "llm_model": os.getenv("LIA_LLM_MODEL", DEFAULT_LLM_MODEL),
         "embed_model": os.getenv("LIA_EMBED_MODEL", DEFAULT_EMBED_MODEL),
-        "headers": {
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
+        "deepseek_api_key": deepseek_api_key,
+        "gpt_api_key": gpt_api_key,
     }
+
+
+def _normalize_openai_base_url(base_url):
+    normalized = str(base_url or "").strip()
+    if not normalized:
+        return normalized
+    normalized = normalized.split("?", 1)[0].rstrip("/")
+    if normalized.endswith("/chat/completions"):
+        normalized = normalized[: -len("/chat/completions")]
+    return normalized
+
+
+def _deployment_chat_url(base_url, model_name, api_version):
+
+    return (
+        f"{_normalize_openai_base_url(base_url)}"
+        f"/openai/deployments/{model_name}"
+        f"/chat/completions?api-version={api_version}"
+    )
+
+
+def _resource_chat_url(base_url, allow_only_entraid, api_version=None):
+
+    url = (
+        f"{_normalize_openai_base_url(base_url)}"
+        f"/chat/completions?allow_only_entraid={allow_only_entraid}"
+    )
+    if api_version:
+        url += f"&api-version={api_version}"
+    return url
+
+
+def _allow_only_entraid_value(allow_only_entraid=None):
+    if allow_only_entraid is not None:
+        return "true" if bool(allow_only_entraid) else "false"
+    value = (
+        os.getenv("LIA_ALLOW_ONLY_ENTRAID")
+        or os.getenv("LIA_QUERY_GENERATION_ALLOW_ONLY_ENTRAID")
+        or "false"
+    )
+    return str(value).strip().lower()
 
 
 def resolve_llm_model(llm_model=None, disabled_models=None):
@@ -63,6 +115,46 @@ def resolve_llm_model(llm_model=None, disabled_models=None):
     return model_name
 
 
+def _is_gpt_model(model_name):
+
+    model = str(model_name or "").strip().lower()
+    return model.startswith("gpt-") or model.startswith("o3")
+
+
+def _resolve_api_key(cfg, model_name):
+
+    if _is_gpt_model(model_name):
+        api_key = cfg.get("gpt_api_key") or ""
+        if api_key:
+            return api_key
+        raise ValueError("LIA_GPT_API_KEY ou OPENAI_API_KEY nao definida no .env")
+
+    api_key = cfg.get("deepseek_api_key") or ""
+    if api_key:
+        return api_key
+    raise ValueError("LIA_API_KEY nao definida no .env")
+
+
+def _build_headers(cfg, model_name):
+
+    return {
+        "Authorization": f"Bearer {_resolve_api_key(cfg, model_name)}",
+        "Content-Type": "application/json",
+    }
+
+
+def _get_request_timeout(timeout_env_name, default_read_timeout_seconds):
+
+    raw_timeout = os.getenv(timeout_env_name, str(default_read_timeout_seconds))
+
+    try:
+        read_timeout_seconds = max(1, int(str(raw_timeout).strip()))
+    except (TypeError, ValueError):
+        read_timeout_seconds = default_read_timeout_seconds
+
+    return (DEFAULT_CONNECT_TIMEOUT_SECONDS, read_timeout_seconds)
+
+
 # =====================================================
 # EMBEDDING EM BATCH
 # =====================================================
@@ -70,8 +162,12 @@ def resolve_llm_model(llm_model=None, disabled_models=None):
 def get_embedding_batch(texts, max_retries=5):
 
     cfg = _load_runtime_config()
+    request_timeout = _get_request_timeout(
+        "LIA_EMBED_TIMEOUT_SECONDS",
+        DEFAULT_EMBED_TIMEOUT_SECONDS,
+    )
     url = (
-        f"{cfg['base_url']}/openai/deployments/{cfg['embed_model']}"
+        f"{cfg['embed_base_url'].rstrip('/')}/openai/deployments/{cfg['embed_model']}"
         f"/embeddings?api-version={cfg['api_version']}"
     )
 
@@ -83,9 +179,9 @@ def get_embedding_batch(texts, max_retries=5):
         try:
             response = requests.post(
                 url,
-                headers=cfg["headers"],
+                headers=_build_headers(cfg, cfg["embed_model"]),
                 json=body,
-                timeout=120,
+                timeout=request_timeout,
             )
 
             if response.status_code == 200:
@@ -208,6 +304,10 @@ def _is_content_filter_block(status_code, payload, raw_text):
     return any(token in combined for token in signals)
 
 
+REASONING_EFFORT_OPTIONS = ["low", "medium", "high", "xhigh"]
+GPT_REASONING_MODELS = {"gpt-5.4"}
+
+
 def chat_completion(
     messages,
     temperature=0.0,
@@ -215,25 +315,49 @@ def chat_completion(
     llm_model=None,
     api_version=None,
     allow_only_entraid=None,
+    reasoning_effort=None,
 ):
 
     cfg = _load_runtime_config()
-    model_name = resolve_llm_model(llm_model)
-    api_version = _resolve_chat_api_version(model_name, api_version or cfg["api_version"])
-    url = (
-        f"{cfg['base_url']}/openai/deployments/{model_name}"
-        f"/chat/completions?api-version={api_version}"
+    request_timeout = _get_request_timeout(
+        "LIA_LLM_TIMEOUT_SECONDS",
+        DEFAULT_LLM_TIMEOUT_SECONDS,
     )
-    if allow_only_entraid is not None:
-        flag = "true" if bool(allow_only_entraid) else "false"
-        url += f"&allow_only_entraid={flag}"
+    model_name = resolve_llm_model(llm_model)
+    flag = _allow_only_entraid_value(allow_only_entraid)
+    chat_api_version = _resolve_chat_api_version(
+        model_name,
+        api_version or (
+            cfg["gpt_api_version"]
+            if _is_gpt_model(model_name)
+            else cfg["api_version"]
+        ),
+    )
+    if _is_gpt_model(model_name):
+        url = _deployment_chat_url(
+            cfg["gpt_base_url"],
+            model_name,
+            chat_api_version,
+        )
+    else:
+        url = _resource_chat_url(
+            cfg["chat_base_url"],
+            flag,
+        )
 
     body = {
-        "messages": messages
+        "messages": messages,
     }
+
+    if not _is_gpt_model(model_name):
+        body["model"] = model_name
 
     if _supports_temperature(model_name):
         body["temperature"] = float(temperature)
+
+    if _is_gpt_model(model_name) and model_name in GPT_REASONING_MODELS:
+        if reasoning_effort and reasoning_effort in REASONING_EFFORT_OPTIONS:
+            body["reasoning_effort"] = reasoning_effort
 
     for attempt in range(max_retries):
         last_status_code = None
@@ -242,13 +366,24 @@ def chat_completion(
         try:
             response = requests.post(
                 url,
-                headers=cfg["headers"],
+                headers=_build_headers(cfg, model_name),
                 json=body,
-                timeout=120,
+                timeout=request_timeout,
             )
 
             if response.status_code == 200:
-                return response.json()["choices"][0]["message"]["content"]
+                payload = response.json()
+                choices = payload.get("choices") or []
+                if not choices:
+                    raise LIAClientError(
+                        "Resposta LLM sem choices.",
+                        status_code=response.status_code,
+                        response_text=response.text,
+                        details=payload,
+                    )
+
+                message = choices[0].get("message") or {}
+                return message.get("content") or ""
 
             last_status_code = response.status_code
             last_response_text = response.text
@@ -298,6 +433,23 @@ def chat_completion(
                 response_text=raw_text,
                 details=payload,
             )
+
+        except requests.exceptions.ReadTimeout as exc:
+            if attempt >= max_retries - 1:
+                raise LIAClientError(
+                    "Erro de rede na chamada LLM: tempo limite de leitura excedido "
+                    f"apos {request_timeout[1]}s. Ajuste LIA_LLM_TIMEOUT_SECONDS no .env "
+                    f"se o modelo costuma responder mais lentamente. Detalhe: {exc}",
+                    status_code=last_status_code,
+                    response_text=last_response_text,
+                )
+
+            wait = 2 ** attempt
+            print(
+                "Tempo limite de leitura na chamada LLM. "
+                f"Retry em {wait}s..."
+            )
+            time.sleep(wait)
 
         except requests.exceptions.RequestException as exc:
             if attempt >= max_retries - 1:

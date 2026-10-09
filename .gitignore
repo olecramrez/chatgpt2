@@ -2,15 +2,22 @@
 .venv_backup_*/
 __pycache__/
 *.py[cod]
+.pytest_cache/
 
 cache/
 conversations/
 uploads/
 tesseract/
+db.sqlite3
 
 *.log
 streamlit.log
 streamlit.err.log
+
+node_modules/
+dist/
+frontend/node_modules/
+frontend/dist/
 
 .env
 .env.*

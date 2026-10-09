@@ -1,9 +1,10 @@
 import csv
+from html import escape as html_escape
 import io
 import re
 import textwrap
 
-import fitz
+import pymupdf as fitz
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
@@ -53,6 +54,11 @@ EXPORT_FORMATS = [
         "label": "MD",
         "extension": "md",
         "mime": "text/markdown",
+    },
+    {
+        "label": "HTML",
+        "extension": "html",
+        "mime": "text/html",
     },
     {
         "label": "TXT",
@@ -561,50 +567,231 @@ def export_pdf(
     page_width = 595
     page_height = 842
     margin = 48
-    line_height = 14
+    content_width = page_width - (margin * 2)
     y = margin
 
-    def add_page():
+    def add_page() -> fitz.Page:
         return pdf.new_page(
             width=page_width,
             height=page_height,
         )
 
-    page = add_page()
-    page.insert_text(
-        (margin, y),
-        title or "Resposta",
-        fontsize=14,
-        fontname="helv",
-    )
-    y += line_height * 2
+    def ensure_space(
+        page: fitz.Page,
+        current_y: float,
+        required_height: float,
+    ) -> tuple[fitz.Page, float]:
+        if current_y + required_height <= page_height - margin:
+            return page, current_y
 
-    plain_text = markdown_to_plain_text(
-        markdown
-    )
+        return add_page(), margin
 
-    for raw_line in plain_text.splitlines():
-        wrapped_lines = textwrap.wrap(
-            raw_line,
-            width=92,
-            replace_whitespace=False,
-            drop_whitespace=False,
-        ) or [""]
+    def wrap_text(
+        text: str,
+        width: float,
+        fontsize: float,
+    ) -> list[str]:
+        chars_per_line = max(
+            18,
+            int(width / (fontsize * 0.48)),
+        )
+        lines = []
 
-        for line in wrapped_lines:
-            if y > page_height - margin:
-                page = add_page()
-                y = margin
-
-            page.insert_text(
-                (margin, y),
-                line,
-                fontsize=10,
-                fontname="helv",
+        for raw_line in markdown_to_plain_text(text).splitlines() or [""]:
+            lines.extend(
+                textwrap.wrap(
+                    raw_line,
+                    width=chars_per_line,
+                    replace_whitespace=False,
+                    drop_whitespace=True,
+                )
+                or [""]
             )
-            y += line_height
 
-        y += 4
+        return lines
+
+    def add_text_block(
+        page: fitz.Page,
+        current_y: float,
+        text: str,
+        *,
+        fontsize: float = 10,
+        fontname: str = "helv",
+        indent: float = 0,
+        prefix: str = "",
+        spacing_after: float = 8,
+    ) -> tuple[fitz.Page, float]:
+        available_width = content_width - indent
+        lines = wrap_text(
+            f"{prefix}{text}",
+            available_width,
+            fontsize,
+        )
+        line_height = fontsize * 1.35
+        required_height = max(line_height, len(lines) * line_height)
+
+        page, current_y = ensure_space(
+            page,
+            current_y,
+            required_height,
+        )
+
+        text_y = current_y + fontsize
+        for line in lines:
+            page.insert_text(
+                (margin + indent, text_y),
+                line,
+                fontsize=fontsize,
+                fontname=fontname,
+                color=(0.12, 0.16, 0.22),
+            )
+            text_y += line_height
+
+        return page, current_y + required_height + spacing_after
+
+    def add_table(
+        page: fitz.Page,
+        current_y: float,
+        rows: list[list[str]],
+    ) -> tuple[fitz.Page, float]:
+        if not rows:
+            return page, current_y
+
+        column_count = max(len(row) for row in rows)
+        column_width = content_width / column_count
+        padding = 5
+        fontsize = 8
+        line_height = fontsize * 1.35
+
+        for row_index, row in enumerate(rows):
+            normalized_row = list(row)
+
+            while len(normalized_row) < column_count:
+                normalized_row.append("")
+
+            wrapped_cells = [
+                wrap_text(
+                    cell,
+                    column_width - (padding * 2),
+                    fontsize,
+                )
+                for cell in normalized_row
+            ]
+            row_height = max(
+                22,
+                max(len(lines) for lines in wrapped_cells) * line_height
+                + (padding * 2),
+            )
+
+            page, current_y = ensure_space(
+                page,
+                current_y,
+                row_height,
+            )
+
+            for column_index, lines in enumerate(wrapped_cells):
+                x0 = margin + (column_index * column_width)
+                x1 = x0 + column_width
+                rect = fitz.Rect(
+                    x0,
+                    current_y,
+                    x1,
+                    current_y + row_height,
+                )
+
+                if row_index == 0:
+                    page.draw_rect(
+                        rect,
+                        color=(0.82, 0.84, 0.87),
+                        fill=(0.95, 0.96, 0.98),
+                        width=0.5,
+                    )
+                    fontname = "hebo"
+                else:
+                    page.draw_rect(
+                        rect,
+                        color=(0.82, 0.84, 0.87),
+                        width=0.5,
+                    )
+                    fontname = "helv"
+
+                text_y = current_y + padding + fontsize
+                for line in lines:
+                    if text_y > current_y + row_height - padding:
+                        break
+
+                    page.insert_text(
+                        (x0 + padding, text_y),
+                        line,
+                        fontsize=fontsize,
+                        fontname=fontname,
+                        color=(0.12, 0.16, 0.22),
+                    )
+                    text_y += line_height
+
+            current_y += row_height
+
+        return page, current_y + 12
+
+    page = add_page()
+    page, y = add_text_block(
+        page,
+        y,
+        title or "Resposta",
+        fontsize=16,
+        fontname="hebo",
+        spacing_after=16,
+    )
+
+    for block in parse_markdown_blocks(markdown):
+        if block["type"] == "heading":
+            level = min(max(block["level"], 1), 6)
+            fontsize = max(10, 15 - level)
+            page, y = add_text_block(
+                page,
+                y,
+                block["text"],
+                fontsize=fontsize,
+                fontname="hebo",
+                spacing_after=8,
+            )
+            continue
+
+        if block["type"] == "bullet":
+            page, y = add_text_block(
+                page,
+                y,
+                block["text"],
+                prefix="- ",
+                indent=10,
+                spacing_after=4,
+            )
+            continue
+
+        if block["type"] == "numbered":
+            page, y = add_text_block(
+                page,
+                y,
+                block["text"],
+                prefix="1. ",
+                indent=10,
+                spacing_after=4,
+            )
+            continue
+
+        if block["type"] == "table":
+            page, y = add_table(
+                page,
+                y,
+                block["rows"],
+            )
+            continue
+
+        page, y = add_text_block(
+            page,
+            y,
+            block["text"],
+        )
 
     return pdf.tobytes()
 
@@ -971,6 +1158,131 @@ def export_csv_from_first_table(
     return buffer.getvalue().encode("utf-8-sig")
 
 
+def html_inline_text(text: str) -> str:
+    fragments = []
+
+    for value, style in markdown_inline_parts(text):
+        escaped_value = html_escape(value)
+
+        if style.get("code"):
+            escaped_value = f"<code>{escaped_value}</code>"
+
+        if style.get("bold"):
+            escaped_value = f"<strong>{escaped_value}</strong>"
+
+        if style.get("italic"):
+            escaped_value = f"<em>{escaped_value}</em>"
+
+        fragments.append(escaped_value)
+
+    return "".join(fragments)
+
+
+def export_html(
+    markdown: str,
+    title: str,
+) -> bytes:
+    body_parts = []
+
+    for block in parse_markdown_blocks(markdown):
+        if block["type"] == "heading":
+            level = min(
+                max(block["level"], 1),
+                6,
+            )
+            body_parts.append(
+                f"<h{level}>{html_inline_text(block['text'])}</h{level}>"
+            )
+            continue
+
+        if block["type"] == "paragraph":
+            body_parts.append(
+                f"<p>{html_inline_text(block['text'])}</p>"
+            )
+            continue
+
+        if block["type"] == "bullet":
+            body_parts.append(
+                f"<ul><li>{html_inline_text(block['text'])}</li></ul>"
+            )
+            continue
+
+        if block["type"] == "numbered":
+            body_parts.append(
+                f"<ol><li>{html_inline_text(block['text'])}</li></ol>"
+            )
+            continue
+
+        if block["type"] == "table":
+            rows = block["rows"]
+            if not rows:
+                continue
+
+            table_parts = ["<table>"]
+            for row_index, row in enumerate(rows):
+                tag = "th" if row_index == 0 else "td"
+                cells = "".join(
+                    f"<{tag}>{html_inline_text(cell)}</{tag}>"
+                    for cell in row
+                )
+                table_parts.append(f"<tr>{cells}</tr>")
+            table_parts.append("</table>")
+            body_parts.append("".join(table_parts))
+
+    if not body_parts:
+        body_parts.append(
+            f"<p>{html_inline_text(markdown or '')}</p>"
+        )
+
+    document_title = html_escape(title or "Resposta")
+    body_html = "\n  ".join(body_parts)
+    html = f"""<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{document_title}</title>
+  <style>
+    body {{
+      color: #1f2937;
+      font-family: Arial, sans-serif;
+      line-height: 1.55;
+      margin: 40px auto;
+      max-width: 900px;
+      padding: 0 24px;
+    }}
+    table {{
+      border-collapse: collapse;
+      margin: 20px 0;
+      width: 100%;
+    }}
+    th,
+    td {{
+      border: 1px solid #d0d5dd;
+      padding: 8px 10px;
+      text-align: left;
+      vertical-align: top;
+    }}
+    th {{
+      background: #f1f4f9;
+    }}
+    code {{
+      background: #f3f4f6;
+      border-radius: 4px;
+      font-family: Consolas, monospace;
+      padding: 1px 4px;
+    }}
+  </style>
+</head>
+<body>
+  {body_html}
+</body>
+</html>
+"""
+
+    return html.encode("utf-8")
+
+
 def export_content(
     markdown: str,
     title: str,
@@ -1003,6 +1315,12 @@ def export_content(
     if extension == "csv":
         return export_csv_from_first_table(
             markdown
+        )
+
+    if extension == "html":
+        return export_html(
+            markdown,
+            title,
         )
 
     if extension == "txt":
