@@ -1,5 +1,5 @@
 import { TEXT } from '../constants';
-import { submitConversationActionAsync } from '../utils/conversationActions';
+import { loadConversationBootstrap, submitConversationActionAsync } from '../utils/conversationActions';
 import { requestBootstrapUpdate } from '../utils/bootstrapMutations';
 import { buildSidebarFormData, renderOcrCaption } from '../utils/forms';
 import { CsrfToken, HiddenInput } from './FormBits';
@@ -29,15 +29,7 @@ async function submitDocumentActionAsync(form, bootstrap, setBootstrap) {
 }
 
 async function loadConversationAsync(url, bootstrap, setBootstrap) {
-  const conversationId = url.split('/').filter(Boolean).at(-1);
-  if (!conversationId) {
-    return;
-  }
-
-  const payload = await requestBootstrapUpdate(`/api/conversations/${conversationId}/bootstrap/`, {
-    method: 'GET',
-    setBootstrap,
-  });
+  const payload = await loadConversationBootstrap(url, setBootstrap);
   if (payload?.bootstrap) {
     window.history.pushState({}, '', url);
   }

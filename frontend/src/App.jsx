@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Composer } from './components/Composer';
 import { CsrfToken, HiddenInput } from './components/FormBits';
@@ -7,7 +7,7 @@ import { Sidebar } from './components/Sidebar';
 import { TEXT } from './constants';
 import { useComposerBehavior } from './hooks/useComposerBehavior';
 import { useSidebarBehavior } from './hooks/useSidebarBehavior';
-import { submitConversationActionAsync } from './utils/conversationActions';
+import { loadConversationBootstrap, submitConversationActionAsync } from './utils/conversationActions';
 
 export default function App({ bootstrap }) {
   const [currentBootstrap, setCurrentBootstrap] = useState(bootstrap);
@@ -17,6 +17,22 @@ export default function App({ bootstrap }) {
 
   useSidebarBehavior(appRef, resizerRef, sidebarRef);
   useComposerBehavior(currentBootstrap?.conversation?.id ?? '', currentBootstrap, setCurrentBootstrap);
+
+  useEffect(() => {
+    const onPopState = async () => {
+      try {
+        await loadConversationBootstrap(window.location.pathname, setCurrentBootstrap);
+      } catch (error) {
+        console.error(error);
+        window.location.reload();
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, []);
 
   const handleConversationSubmit = async (event) => {
     event.preventDefault();

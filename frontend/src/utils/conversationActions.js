@@ -8,3 +8,15 @@ export async function submitConversationActionAsync(form, bootstrap, setBootstra
     setBootstrap,
   });
 }
+
+export async function loadConversationBootstrap(url, setBootstrap) {
+  const conversationId = url.split('/').filter(Boolean).at(-1);
+  if (!conversationId) {
+    return null;
+  }
+
+  return requestBootstrapUpdate(`/api/conversations/${conversationId}/bootstrap/`, {
+    method: 'GET',
+    setBootstrap,
+  });
+}
