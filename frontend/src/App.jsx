@@ -7,7 +7,7 @@ import { Sidebar } from './components/Sidebar';
 import { TEXT } from './constants';
 import { useComposerBehavior } from './hooks/useComposerBehavior';
 import { useSidebarBehavior } from './hooks/useSidebarBehavior';
-import { loadConversationBootstrap, submitConversationActionAsync } from './utils/conversationActions';
+import { loadConversationBootstrap, primeConversationBootstrap, submitConversationActionAsync } from './utils/conversationActions';
 
 export default function App({ bootstrap }) {
   const [currentBootstrap, setCurrentBootstrap] = useState(bootstrap);
@@ -17,6 +17,12 @@ export default function App({ bootstrap }) {
 
   useSidebarBehavior(appRef, resizerRef, sidebarRef);
   useComposerBehavior(currentBootstrap?.conversation?.id ?? '', currentBootstrap, setCurrentBootstrap);
+
+  useEffect(() => {
+    if (currentBootstrap?.conversation?.url) {
+      primeConversationBootstrap(currentBootstrap.conversation.url, currentBootstrap);
+    }
+  }, [currentBootstrap]);
 
   useEffect(() => {
     const onPopState = async () => {

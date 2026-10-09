@@ -1,5 +1,5 @@
 import { TEXT } from '../constants';
-import { loadConversationBootstrap, submitConversationActionAsync } from '../utils/conversationActions';
+import { loadConversationBootstrap, prefetchConversationBootstrap, submitConversationActionAsync } from '../utils/conversationActions';
 import { requestBootstrapUpdate } from '../utils/bootstrapMutations';
 import { buildSidebarFormData, renderOcrCaption } from '../utils/forms';
 import { CsrfToken, HiddenInput } from './FormBits';
@@ -176,7 +176,7 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap }) {
                   item.id === ui.currentConversationId ? (
                     <span key={item.id} className="chat-cgene-current-link">{item.title}</span>
                   ) : (
-                    <a key={item.id} href={item.url} className="chat-cgene-conversation-link" onClick={(event) => handleConversationLinkClick(event, item.url)}>{item.title}</a>
+                    <a key={item.id} href={item.url} className="chat-cgene-conversation-link" onClick={(event) => handleConversationLinkClick(event, item.url)} onMouseEnter={() => prefetchConversationBootstrap(item.url)} onFocus={() => prefetchConversationBootstrap(item.url)}>{item.title}</a>
                   )
                 )) : <span className="chat-cgene-caption">{TEXT.noConversations}</span>}
               </nav>
