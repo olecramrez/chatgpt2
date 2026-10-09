@@ -2,7 +2,7 @@ from pathlib import Path
 
 from django.contrib import messages
 from django.contrib.messages import get_messages
-from django.http import FileResponse, Http404, HttpRequest, HttpResponse, HttpResponseRedirect
+from django.http import FileResponse, Http404, HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -186,6 +186,16 @@ def _redirect_current(conversation: dict) -> HttpResponseRedirect:
 	return redirect("webchat:conversation", conversation["id"])
 
 
+def _serialize_flash_messages(request: HttpRequest) -> list[dict[str, str]]:
+	return [
+		{
+			"tags": message.tags or "info",
+			"text": str(message),
+		}
+		for message in get_messages(request)
+	]
+
+
 def _resolve_download_extension(raw_extension: str | None, fallback: str) -> str:
 	valid_extensions = {item["extension"] for item in EXPORT_FORMATS}
 	if raw_extension in valid_extensions:
@@ -257,6 +267,89 @@ def _handle_chat_action(request: HttpRequest, conversation: dict) -> HttpRespons
 	ensure_conversation_title(conversation, model=question_model)
 	save_conversation(conversation)
 	return _redirect_current(conversation)
+
+
+def _handle_chat_action_json(request: HttpRequest, conversation: dict) -> JsonResponse:
+	attachment_only_mode = _bool_from_post(request, "attachment_only_mode")
+	prompt = (request.POST.get("prompt") or request.POST.get("prompt_snapshot") or "").strip()
+	uploaded_files = list(request.FILES.getlist("documents"))
+
+	if attachment_only_mode:
+		prompt = ""
+
+	sidebar_state = _get_sidebar_state(request)
+	files_added = False
+
+	if uploaded_files:
+		try:
+			files_added = process_uploaded_files(
+				uploaded_files=uploaded_files,
+				conversation=conversation,
+				split_large_file=sidebar_state["split_large_file"],
+				split_limit=sidebar_state["file_split_max_tokens"],
+			)
+		except Exception as error:
+			messages.error(request, str(error))
+			context = _build_context(request, conversation)
+			return JsonResponse(
+				{
+					"ok": False,
+					"conversationId": conversation["id"],
+					"flashMessages": _serialize_flash_messages(request),
+					"bootstrap": context["frontend_bootstrap"],
+				}
+			)
+
+		if files_added and not prompt:
+			messages.success(request, "Arquivos anexados com sucesso.")
+
+	if prompt:
+		question_model = sidebar_state["model"]
+		question_reasoning = sidebar_state["reasoning_effort"] if question_model in GPT_REASONING_MODELS else None
+
+		conversation["messages"].append(
+			{
+				"role": "user",
+				"content": prompt,
+				"created_at": get_current_question_timestamp(),
+				"user": get_current_vdi_user(),
+				"model": question_model,
+				"reasoning_effort": question_reasoning,
+			}
+		)
+		save_conversation(conversation)
+
+		try:
+			messages_for_llm = build_messages_for_llm(conversation)
+			response_text = complete_response(
+				messages=messages_for_llm,
+				model=question_model,
+				temperature=sidebar_state["temperature"],
+				reasoning_effort=question_reasoning,
+			)
+		except Exception as error:
+			response_text = f"Erro ao chamar o modelo: {error}"
+			messages.error(request, response_text)
+
+		conversation["messages"].append(
+			{
+				"role": "assistant",
+				"content": response_text,
+			}
+		)
+		ensure_conversation_title(conversation, model=question_model)
+		save_conversation(conversation)
+
+	context = _build_context(request, conversation)
+	return JsonResponse(
+		{
+			"ok": True,
+			"conversationId": conversation["id"],
+			"filesAdded": files_added,
+			"flashMessages": _serialize_flash_messages(request),
+			"bootstrap": context["frontend_bootstrap"],
+		}
+	)
 
 
 def _handle_action(request: HttpRequest, conversation: dict) -> HttpResponseRedirect:
@@ -432,6 +525,9 @@ def _build_frontend_bootstrap(
 	return {
 		"csrfToken": get_token(request),
 		"flashMessages": flash_messages,
+		"api": {
+			"chatSubmitUrl": reverse("webchat:chat_submit_json", args=[conversation.get("id", "")]),
+		},
 		"conversation": {
 			"id": conversation.get("id", ""),
 			"title": conversation.get("title", "Chat CGENE"),
@@ -575,6 +671,13 @@ def conversation_view(request: HttpRequest, conversation_id: str | None = None) 
 
 	context = _build_context(request, conversation)
 	return render(request, "webchat/chat_layout.html", context)
+
+
+@require_http_methods(["POST"])
+def chat_submit_json_view(request: HttpRequest, conversation_id: str) -> JsonResponse:
+	conversation = _get_current_conversation(request, conversation_id)
+	_set_active_conversation_id(request, conversation["id"])
+	return _handle_chat_action_json(request, conversation)
 
 
 @require_http_methods(["GET"])

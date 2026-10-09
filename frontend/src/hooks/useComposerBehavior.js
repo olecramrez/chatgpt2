@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 
 import { escapeHtml } from '../utils/forms';
 
-export function useComposerBehavior(conversationId) {
+export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
   useEffect(() => {
     const composerForm = document.getElementById('chat-cgene-composer-form');
     const prompt = document.getElementById('chat-cgene-prompt');
@@ -30,6 +30,51 @@ export function useComposerBehavior(conversationId) {
         const top = Math.max(0, window.scrollY + lastMessage.getBoundingClientRect().top - 24);
         window.scrollTo({ top, behavior: 'auto' });
       }
+    };
+
+    const syncBootstrapFromResponse = async (response) => {
+      const payload = await response.json();
+      if (payload?.bootstrap) {
+        setBootstrap(payload.bootstrap);
+      }
+
+      if (pendingUserMessage) {
+        pendingUserMessage.hidden = true;
+      }
+
+      if (processingMessage) {
+        processingMessage.hidden = true;
+      }
+
+      if (processingStatus) {
+        processingStatus.hidden = true;
+        processingStatus.textContent = '';
+      }
+
+      const submitButton = composerForm.querySelector('#chat-cgene-send-button');
+      if (submitButton instanceof HTMLButtonElement) {
+        submitButton.disabled = false;
+      }
+
+      return payload;
+    };
+
+    const submitChatAsync = async () => {
+      const formData = new FormData(composerForm);
+      const response = await fetch(bootstrap.api.chatSubmitUrl, {
+        method: 'POST',
+        body: formData,
+        headers: {
+          'X-Requested-With': 'fetch',
+        },
+        credentials: 'same-origin',
+      });
+
+      if (!response.ok) {
+        throw new Error(`Falha ao enviar mensagem: ${response.status}`);
+      }
+
+      return syncBootstrapFromResponse(response);
     };
 
     if (window.sessionStorage.getItem(chatScrollKey) === '1') {
@@ -130,7 +175,7 @@ export function useComposerBehavior(conversationId) {
       return true;
     };
 
-    const submitSelectedFiles = () => {
+    const submitSelectedFiles = async () => {
       if (!(fileInput instanceof HTMLInputElement) || !fileInput.files || fileInput.files.length === 0) {
         return;
       }
@@ -144,11 +189,28 @@ export function useComposerBehavior(conversationId) {
       }
 
       rememberPromptHeight();
-      showProcessingState();
-      composerForm.requestSubmit();
+      if (!showProcessingState()) {
+        return;
+      }
+
+      try {
+        await submitChatAsync();
+      } catch (error) {
+        console.error(error);
+        if (pendingUserMessage) {
+          pendingUserMessage.hidden = true;
+        }
+        if (processingMessage) {
+          processingMessage.hidden = true;
+        }
+        const submitButton = composerForm.querySelector('#chat-cgene-send-button');
+        if (submitButton instanceof HTMLButtonElement) {
+          submitButton.disabled = false;
+        }
+      }
     };
 
-    const onPromptKeyDown = (event) => {
+    const onPromptKeyDown = async (event) => {
       if (event.key !== 'Enter' || event.shiftKey) {
         return;
       }
@@ -165,15 +227,52 @@ export function useComposerBehavior(conversationId) {
       window.sessionStorage.removeItem(promptDraftKey);
       clearAttachmentOnlyMode();
       rememberPromptHeight();
-      showProcessingState();
-      composerForm.requestSubmit();
+      if (!showProcessingState()) {
+        return;
+      }
+
+      try {
+        await submitChatAsync();
+      } catch (error) {
+        console.error(error);
+        if (pendingUserMessage) {
+          pendingUserMessage.hidden = true;
+        }
+        if (processingMessage) {
+          processingMessage.hidden = true;
+        }
+        const submitButton = composerForm.querySelector('#chat-cgene-send-button');
+        if (submitButton instanceof HTMLButtonElement) {
+          submitButton.disabled = false;
+        }
+      }
     };
 
-    const onComposerSubmit = () => {
+    const onComposerSubmit = async (event) => {
+      event.preventDefault();
       if (!(attachmentOnlyMode instanceof HTMLInputElement) || attachmentOnlyMode.value !== '1') {
         window.sessionStorage.removeItem(promptDraftKey);
       }
-      showProcessingState();
+
+      if (!showProcessingState()) {
+        return;
+      }
+
+      try {
+        await submitChatAsync();
+      } catch (error) {
+        console.error(error);
+        if (pendingUserMessage) {
+          pendingUserMessage.hidden = true;
+        }
+        if (processingMessage) {
+          processingMessage.hidden = true;
+        }
+        const submitButton = composerForm.querySelector('#chat-cgene-send-button');
+        if (submitButton instanceof HTMLButtonElement) {
+          submitButton.disabled = false;
+        }
+      }
     };
 
     prompt.addEventListener('mouseup', rememberPromptHeight);
@@ -191,5 +290,5 @@ export function useComposerBehavior(conversationId) {
       composerForm.removeEventListener('submit', rememberPromptHeight);
       composerForm.removeEventListener('submit', onComposerSubmit);
     };
-  }, [conversationId]);
+  }, [bootstrap.api.chatSubmitUrl, conversationId, setBootstrap]);
 }
