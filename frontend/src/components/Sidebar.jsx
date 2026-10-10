@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 import { TEXT } from '../constants';
 import { loadConversationBootstrap, prefetchConversationBootstrap, submitConversationActionAsync } from '../utils/conversationActions';
 import { requestBootstrapUpdate } from '../utils/bootstrapMutations';
@@ -38,6 +40,11 @@ async function loadConversationAsync(url, bootstrap, setBootstrap) {
 export function Sidebar({ bootstrap, sidebarRef, setBootstrap, setBootstrapPreservingMainScroll }) {
   const { conversation, conversations, csrfToken, documents, downloads, indexableConversations, sidebar, ui } = bootstrap;
   const actionUrl = conversation.url;
+  const [renameTitle, setRenameTitle] = useState(conversation.title ?? '');
+
+  useEffect(() => {
+    setRenameTitle(conversation.title ?? '');
+  }, [conversation.id, conversation.title]);
 
   const handleSidebarChange = async (event) => {
     const fallbackForm = event.currentTarget?.form;
@@ -156,7 +163,13 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap, setBootstrapPrese
               <form method="post" action={actionUrl} onSubmit={handleConversationSubmit}>
                 <CsrfToken token={csrfToken} />
                 <HiddenInput name="action" value="rename_conversation" />
-                <input key={`${conversation.id}:${conversation.title}`} type="text" name="title" defaultValue={conversation.title} className="chat-cgene-input" />
+                <input
+                  type="text"
+                  name="title"
+                  value={renameTitle}
+                  onChange={(event) => setRenameTitle(event.currentTarget.value)}
+                  className="chat-cgene-input"
+                />
                 <button type="submit" className="chat-cgene-button">{TEXT.saveTitle}</button>
               </form>
               <form method="post" action={actionUrl} onSubmit={handleConversationSubmit}>
