@@ -156,7 +156,7 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap, setBootstrapPrese
               <form method="post" action={actionUrl} onSubmit={handleConversationSubmit}>
                 <CsrfToken token={csrfToken} />
                 <HiddenInput name="action" value="rename_conversation" />
-                <input type="text" name="title" defaultValue={conversation.title} className="chat-cgene-input" />
+                <input key={`${conversation.id}:${conversation.title}`} type="text" name="title" defaultValue={conversation.title} className="chat-cgene-input" />
                 <button type="submit" className="chat-cgene-button">{TEXT.saveTitle}</button>
               </form>
               <form method="post" action={actionUrl} onSubmit={handleConversationSubmit}>
