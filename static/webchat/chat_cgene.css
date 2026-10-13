@@ -618,6 +618,7 @@ details summary {
     gap: 0.35rem;
     align-items: start;
     justify-items: start;
+    grid-row: 1;
     grid-column: 3;
     width: min(42rem, 100%);
 }
@@ -639,7 +640,9 @@ details summary {
     min-width: 189.75px;
     white-space: nowrap;
     align-self: start;
-    grid-column: 1;
+    grid-row: 1;
+    justify-self: end;
+    grid-column: 4;
 }
 
 .chat-cgene-composer-hint {
@@ -695,6 +698,10 @@ details summary {
     .chat-cgene-send-button,
     .chat-cgene-file-trigger {
         min-width: 189.75px;
+    }
+
+    .chat-cgene-send-button {
+        align-self: flex-end;
     }
 
     .chat-cgene-file-note {
