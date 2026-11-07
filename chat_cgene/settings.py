@@ -126,6 +126,7 @@ FRONTEND_BUILD_ENTRYPOINT = 'index.html'
 FRONTEND_BUILD_DIR = BASE_DIR / 'static' / FRONTEND_STATIC_SUBDIR
 FRONTEND_MANIFEST_PATH = FRONTEND_BUILD_DIR / '.vite' / 'manifest.json'
 FRONTEND_DEV_SERVER_URL = os.getenv('FRONTEND_DEV_SERVER_URL', '').rstrip('/')
+FRONTEND_RUNTIME_MODE = os.getenv('FRONTEND_RUNTIME_MODE', 'auto').strip().lower() or 'auto'
 
 
 # Email

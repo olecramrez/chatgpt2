@@ -19,9 +19,11 @@ from conversation_manager import (
 from document_manager import load_markdown_metadata, save_uploaded_file, set_mistral_ocr_mode
 from export_manager import EXPORT_FORMATS, export_content, export_filename
 from lia_client import GPT_REASONING_MODELS, REASONING_EFFORT_OPTIONS
+from config import get_api_key_status, save_project_api_keys
 
 from .services import (
 	CONTEXT_METER_MAX_TOKENS,
+	DEFAULT_AUTOMATIC_TOKEN_MANAGEMENT,
 	DEFAULT_FILE_SPLIT_LABEL,
 	DOCUMENT_FILE_TYPES,
 	FILE_SPLIT_TOKEN_OPTIONS,
@@ -31,7 +33,7 @@ from .services import (
 	SYSTEM_PROMPT,
 	attach_conversation_indexes,
 	build_messages_for_llm,
-	calculate_context_tokens,
+	calculate_output_token_budget,
 	clear_all_documents,
 	conversation_has_content,
 	delete_last_question_and_answer,
@@ -109,6 +111,7 @@ def _get_sidebar_state(request: HttpRequest) -> dict:
 
 	split_large_file = _bool_from_post(request, "split_large_file") if request.method == "POST" and "split_large_file" in request.POST else bool(request.session.get("split_large_file", False))
 	index_previous_conversations = _bool_from_post(request, "index_previous_conversations") if request.method == "POST" and "index_previous_conversations" in request.POST else bool(request.session.get("index_previous_conversations", False))
+	automatic_token_management = _bool_from_post(request, "automatic_token_management") if request.method == "POST" and "automatic_token_management" in request.POST else bool(request.session.get("automatic_token_management", DEFAULT_AUTOMATIC_TOKEN_MANAGEMENT))
 	file_split_max_tokens = request.session.get(
 		"file_split_max_tokens",
 		FILE_SPLIT_TOKEN_OPTIONS[DEFAULT_FILE_SPLIT_LABEL],
@@ -123,6 +126,7 @@ def _get_sidebar_state(request: HttpRequest) -> dict:
 	request.session["temperature"] = temperature
 	request.session["split_large_file"] = split_large_file
 	request.session["index_previous_conversations"] = index_previous_conversations
+	request.session["automatic_token_management"] = automatic_token_management
 	request.session["file_split_max_tokens"] = file_split_max_tokens
 	set_mistral_ocr_mode(ocr_mode)
 
@@ -133,6 +137,7 @@ def _get_sidebar_state(request: HttpRequest) -> dict:
 		"temperature": temperature,
 		"split_large_file": split_large_file,
 		"index_previous_conversations": index_previous_conversations,
+		"automatic_token_management": automatic_token_management,
 		"file_split_max_tokens": file_split_max_tokens,
 	}
 
@@ -168,10 +173,33 @@ def _update_sidebar_preferences(request: HttpRequest) -> None:
 	if "index_previous_conversations" in request.POST:
 		request.session["index_previous_conversations"] = _bool_from_post(request, "index_previous_conversations")
 
+	if "automatic_token_management" in request.POST:
+		request.session["automatic_token_management"] = _bool_from_post(request, "automatic_token_management")
+
 	if "file_split_max_tokens" in request.POST:
 		selected_split_label = request.POST.get("file_split_max_tokens")
 		if selected_split_label in FILE_SPLIT_TOKEN_OPTIONS:
 			request.session["file_split_max_tokens"] = FILE_SPLIT_TOKEN_OPTIONS[selected_split_label]
+
+
+def _resolve_output_limit(conversation: dict, sidebar_state: dict, messages_for_llm: list[dict]) -> tuple[int | None, dict[str, int | bool]]:
+	token_budget = calculate_output_token_budget(conversation, sidebar_state["model"], messages=messages_for_llm)
+	if not sidebar_state["automatic_token_management"]:
+		return None, token_budget
+	if token_budget["available_output_tokens"] <= 0:
+		raise ValueError(
+			"O contexto de entrada ocupa toda a janela disponivel do modelo selecionado. Remova parte do historico ou dos documentos antes de enviar."
+		)
+	return int(token_budget["available_output_tokens"]), token_budget
+
+
+def _save_api_keys_from_request(request: HttpRequest) -> list[str]:
+	lia_api_key = (request.POST.get("lia_api_key") or "").strip()
+	lia_gpt_api_key = (request.POST.get("lia_gpt_api_key") or "").strip()
+	return save_project_api_keys(
+		lia_api_key=lia_api_key,
+		lia_gpt_api_key=lia_gpt_api_key,
+	)
 
 
 def _conversation_url(conversation_id: str) -> str:
@@ -248,11 +276,13 @@ def _handle_chat_action(request: HttpRequest, conversation: dict) -> HttpRespons
 
 	try:
 		messages_for_llm = build_messages_for_llm(conversation)
+		max_output_tokens, token_budget = _resolve_output_limit(conversation, sidebar_state, messages_for_llm)
 		response_text = complete_response(
 			messages=messages_for_llm,
 			model=question_model,
 			temperature=sidebar_state["temperature"],
 			reasoning_effort=question_reasoning,
+			max_output_tokens=max_output_tokens,
 		)
 	except Exception as error:
 		response_text = f"Erro ao chamar o modelo: {error}"
@@ -321,11 +351,13 @@ def _handle_chat_action_json(request: HttpRequest, conversation: dict) -> JsonRe
 
 		try:
 			messages_for_llm = build_messages_for_llm(conversation)
+			max_output_tokens, token_budget = _resolve_output_limit(conversation, sidebar_state, messages_for_llm)
 			response_text = complete_response(
 				messages=messages_for_llm,
 				model=question_model,
 				temperature=sidebar_state["temperature"],
 				reasoning_effort=question_reasoning,
+				max_output_tokens=max_output_tokens,
 			)
 		except Exception as error:
 			response_text = f"Erro ao chamar o modelo: {error}"
@@ -429,6 +461,16 @@ def _handle_conversation_action_json(request: HttpRequest, conversation: dict) -
 		if attached_any:
 			messages.success(request, "Conversas indexadas e anexadas.")
 
+	elif action == "save_api_keys":
+		try:
+			saved_keys = _save_api_keys_from_request(request)
+		except ValueError as error:
+			messages.error(request, str(error))
+		except OSError as error:
+			messages.error(request, f"Nao foi possivel salvar o .env: {error}")
+		else:
+			messages.success(request, f"Chaves salvas no .env: {', '.join(saved_keys)}")
+
 	else:
 		return JsonResponse({"ok": False, "error": "Acao de conversa invalida."}, status=400)
 
@@ -470,6 +512,17 @@ def _handle_action(request: HttpRequest, conversation: dict) -> HttpResponseRedi
 	if action == "delete_last_exchange":
 		if delete_last_question_and_answer(conversation):
 			messages.success(request, "Última pergunta e resposta removidas.")
+		return _redirect_current(conversation)
+
+	if action == "save_api_keys":
+		try:
+			saved_keys = _save_api_keys_from_request(request)
+		except ValueError as error:
+			messages.error(request, str(error))
+		except OSError as error:
+			messages.error(request, f"Nao foi possivel salvar o .env: {error}")
+		else:
+			messages.success(request, f"Chaves salvas no .env: {', '.join(saved_keys)}")
 		return _redirect_current(conversation)
 
 	if action == "toggle_document":
@@ -600,7 +653,7 @@ def _build_frontend_bootstrap(
 	document_items: list[dict],
 	downloads_context: dict,
 	sidebar_state: dict,
-	context_tokens: int,
+	token_budget: dict,
 	context_percentage: float,
 ) -> dict:
 	latest_download = downloads_context.get("latest")
@@ -649,10 +702,12 @@ def _build_frontend_bootstrap(
 			},
 		},
 		"sidebar": {
+			"apiKeys": get_api_key_status(),
 			"model": sidebar_state["model"],
 			"reasoningEffort": sidebar_state["reasoning_effort"],
 			"documentOcrMode": sidebar_state["document_ocr_mode"],
 			"temperature": sidebar_state["temperature"],
+			"automaticTokenManagement": sidebar_state["automatic_token_management"],
 			"showReasoning": sidebar_state["model"] in GPT_REASONING_MODELS,
 			"splitLargeFile": sidebar_state["split_large_file"],
 			"indexPreviousConversations": sidebar_state["index_previous_conversations"],
@@ -680,10 +735,17 @@ def _build_frontend_bootstrap(
 			"title": conversation.get("title", "Chat CGENE"),
 			"currentConversationId": conversation.get("id", ""),
 			"hasLastAssistantMessage": bool(conversation_messages and conversation_messages[-1].get("role") == "assistant"),
-			"contextTokens": format_token_number(context_tokens),
+			"contextTokens": format_token_number(token_budget["input_tokens"]),
+			"contextWindowTokens": format_token_number(token_budget["context_window_tokens"]),
+			"remainingWindowTokens": format_token_number(token_budget["remaining_window_tokens"]),
+			"calculatedOutputTokens": format_token_number(token_budget["available_output_tokens"]),
+			"modelMaxOutputTokens": format_token_number(token_budget["model_max_output_tokens"]),
 			"contextPercentage": int(context_percentage * 100),
 			"contextNearLimit": context_percentage >= 0.9,
 			"contextWarning": 0.75 <= context_percentage < 0.9,
+			"automaticTokenManagement": sidebar_state["automatic_token_management"],
+			"outputReduced": bool(token_budget["output_reduced"]),
+			"inputExceedsWindow": bool(token_budget["input_exceeds_window"]),
 			"downloadsFormatOptions": [item["extension"] for item in EXPORT_FORMATS],
 		},
 	}
@@ -694,8 +756,11 @@ def _build_context(request: HttpRequest, conversation: dict) -> dict:
 	conversations = _build_conversation_list()
 	current_model = sidebar_state["model"]
 	current_reasoning = sidebar_state["reasoning_effort"]
-	context_tokens = calculate_context_tokens(conversation)
-	context_percentage = min(context_tokens / CONTEXT_METER_MAX_TOKENS, 1.0)
+	messages_for_budget = build_messages_for_llm(conversation)
+	token_budget = calculate_output_token_budget(conversation, current_model, messages=messages_for_budget)
+	context_tokens = int(token_budget["input_tokens"])
+	context_limit = max(int(token_budget["context_window_tokens"]), 1)
+	context_percentage = min(context_tokens / context_limit, 1.0)
 	downloads_context = _build_downloads_context(conversation)
 	conversation_messages = _conversation_messages_for_template(conversation)
 	document_items = _document_display_data(conversation)
@@ -714,7 +779,7 @@ def _build_context(request: HttpRequest, conversation: dict) -> dict:
 		document_items=document_items,
 		downloads_context=downloads_context,
 		sidebar_state=sidebar_state,
-		context_tokens=context_tokens,
+		token_budget=token_budget,
 		context_percentage=context_percentage,
 	)
 
@@ -736,6 +801,7 @@ def _build_context(request: HttpRequest, conversation: dict) -> dict:
 		"temperature": sidebar_state["temperature"],
 		"split_large_file": sidebar_state["split_large_file"],
 		"index_previous_conversations": sidebar_state["index_previous_conversations"],
+		"automatic_token_management": sidebar_state["automatic_token_management"],
 		"file_split_token_options": FILE_SPLIT_TOKEN_OPTIONS,
 		"selected_split_label": next(
 			(
@@ -748,9 +814,15 @@ def _build_context(request: HttpRequest, conversation: dict) -> dict:
 		"selected_ocr_mode": sidebar_state["document_ocr_mode"],
 		"current_conversation_id": conversation["id"],
 		"context_tokens": format_token_number(context_tokens),
+		"context_limit_tokens": format_token_number(context_limit),
+		"remaining_window_tokens": format_token_number(token_budget["remaining_window_tokens"]),
+		"calculated_output_tokens": format_token_number(token_budget["available_output_tokens"]),
+		"model_max_output_tokens": format_token_number(token_budget["model_max_output_tokens"]),
 		"context_percentage": int(context_percentage * 100),
 		"context_near_limit": context_percentage >= 0.9,
 		"context_warning": 0.75 <= context_percentage < 0.9,
+		"output_reduced": bool(token_budget["output_reduced"]),
+		"input_exceeds_window": bool(token_budget["input_exceeds_window"]),
 		"downloads_format_options": [item["extension"] for item in EXPORT_FORMATS],
 		"frontend_bootstrap": frontend_bootstrap,
 	}

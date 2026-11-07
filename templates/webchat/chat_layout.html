@@ -6,12 +6,344 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ conversation.title|default:"Chat CGENE" }}</title>
-    <link rel="stylesheet" href="{% static 'webchat/chat_cgene.css' %}?v=20261011-2">
+    <link rel="stylesheet" href="{% static 'webchat/chat_cgene.css' %}?v=20261106-1">
     {% webchat_frontend_assets %}
 </head>
 <body>
     {{ frontend_bootstrap|json_script:"chat-cgene-react-bootstrap" }}
-    <div id="chat-cgene-react-root"></div>
+    <div id="chat-cgene-react-root" data-react-runtime-mode="legacy"></div>
+    <div id="chat-cgene-react-islands-host" data-react-runtime-mode="islands" hidden>
+        <div id="chat-cgene-app" class="chat-cgene-app">
+            <div id="chat-cgene-react-sidebar-root"></div>
+            <button type="button" class="chat-cgene-sidebar-resizer" id="chat-cgene-sidebar-resizer" aria-label="Redimensionar barra lateral" aria-orientation="vertical" title="Arraste para redimensionar a barra lateral"></button>
+            <div id="chat-cgene-react-main-root"></div>
+        </div>
+    </div>
+    <template id="chat-cgene-api-key-fallback-template">
+        <section class="chat-cgene-section" data-api-key-editor="fallback">
+            <button type="button" class="chat-cgene-button" id="chat-cgene-toggle-api-editor">Editar chaves de API</button>
+            <form method="post" action="{% url 'webchat:conversation' conversation.id %}" class="chat-cgene-stack" id="chat-cgene-fallback-api-editor" style="display:none;">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="save_api_keys">
+                <h2 class="chat-cgene-subheader">Chaves de API</h2>
+                <p class="chat-cgene-caption">As chaves serao salvas no arquivo .env do projeto.</p>
+                <input type="password" name="lia_api_key" class="chat-cgene-input" placeholder="Projeto Individual" autocomplete="off">
+                <input type="password" name="lia_gpt_api_key" class="chat-cgene-input" placeholder="Projeto DiretoGpt" autocomplete="off">
+                <button type="submit" class="chat-cgene-button chat-cgene-button-primary">Salvar chaves</button>
+            </form>
+        </section>
+    </template>
+    <script>
+        (function () {
+            const state = { legacyCompatibilityInitialized: false };
+            const flashDismissDelayMs = 10000;
+            const legacyRuntimeWarning = 'Chat CGENE: frontend em modo de compatibilidade legada. Gere um novo build do frontend para ativar as ilhas React.';
+            const tokenTexts = {
+                checkbox: 'Gerenciamento automatico de tokens',
+                enabledHelp: 'Quando ativado, o Chat envia sempre o maior limite de saida possivel para o modelo selecionado.',
+                disabledHelp: 'Com a opcao desligada, o Chat mantem o comportamento atual e nao envia limite automatico de saida.',
+                input: 'Entrada estimada',
+                output: 'Saida maxima calculada',
+                window: 'Janela total do modelo',
+                remaining: 'Espaco restante na janela',
+                reduced: 'A saida maxima foi reduzida automaticamente para caber na janela de contexto.',
+                exceeded: 'A entrada atual ocupa toda a janela disponivel. Reduza historico ou documentos antes de enviar.',
+            };
+
+            function getRuntimeMode() {
+                return window.__CHAT_CGENE_RUNTIME_MODE__ || 'pending';
+            }
+
+            function isLegacyMode() {
+                return state.legacyCompatibilityInitialized;
+            }
+
+            function readBootstrapState() {
+                if (window.__chatCgeneBootstrap && typeof window.__chatCgeneBootstrap === 'object') {
+                    return window.__chatCgeneBootstrap;
+                }
+
+                const script = document.getElementById('chat-cgene-react-bootstrap');
+                if (!script) {
+                    return window.__chatCgeneBootstrap || null;
+                }
+
+                try {
+                    window.__chatCgeneBootstrap = JSON.parse(script.textContent || '{}');
+                } catch (error) {
+                    console.error('Falha ao ler bootstrap do Chat CGENE.', error);
+                }
+
+                return window.__chatCgeneBootstrap || null;
+            }
+
+            function setBootstrapState(bootstrap) {
+                if (bootstrap && typeof bootstrap === 'object') {
+                    window.__chatCgeneBootstrap = bootstrap;
+
+                    const script = document.getElementById('chat-cgene-react-bootstrap');
+                    if (script) {
+                        try {
+                            script.textContent = JSON.stringify(bootstrap);
+                        } catch (error) {
+                            console.error('Falha ao sincronizar bootstrap do Chat CGENE.', error);
+                        }
+                    }
+                }
+                return window.__chatCgeneBootstrap || null;
+            }
+
+            function patchFetchBootstrapUpdates() {
+                if (runtimeMode !== 'legacy') {
+                    return;
+                }
+
+                console.warn(legacyRuntimeWarning);
+
+                if (window.__chatCgeneFetchPatched || typeof window.fetch !== 'function') {
+                    return;
+                }
+
+                const nativeFetch = window.fetch.bind(window);
+                window.fetch = async function () {
+                    const response = await nativeFetch.apply(window, arguments);
+
+                    try {
+                        const contentType = response.headers.get('content-type') || '';
+                        if (contentType.includes('application/json')) {
+                            response.clone().json().then(function (payload) {
+                                if (payload && payload.bootstrap) {
+                                    setBootstrapState(payload.bootstrap);
+                                    window.dispatchEvent(new CustomEvent('chat-cgene:fallback-bootstrap-updated'));
+                                }
+                            }).catch(function () {
+                                return null;
+                            });
+                        }
+                    } catch (error) {
+                        console.error('Falha ao atualizar bootstrap em fetch.', error);
+                    }
+
+                    return response;
+                };
+
+                window.__chatCgeneFetchPatched = true;
+            }
+
+            function attachApiKeyFallback() {
+                if (!isLegacyMode()) {
+                    return;
+                }
+
+                const reactEditor = document.querySelector('[data-api-key-editor="react"]');
+                const fallbackTemplate = document.getElementById('chat-cgene-api-key-fallback-template');
+                const sidebarTitleSection = document.querySelector('.chat-cgene-sidebar-form .chat-cgene-section');
+                if (reactEditor || !(fallbackTemplate instanceof HTMLTemplateElement) || !sidebarTitleSection) {
+                    return;
+                }
+
+                if (sidebarTitleSection.querySelector('[data-api-key-editor="fallback"]')) {
+                    return;
+                }
+
+                const fragment = fallbackTemplate.content.cloneNode(true);
+                sidebarTitleSection.appendChild(fragment);
+                const toggleButton = document.getElementById('chat-cgene-toggle-api-editor');
+                const fallbackForm = document.getElementById('chat-cgene-fallback-api-editor');
+                if (toggleButton && fallbackForm) {
+                    if (document.body.innerText.includes('Chaves salvas no .env')) {
+                        fallbackForm.style.display = 'none';
+                    }
+                    toggleButton.addEventListener('click', function () {
+                        fallbackForm.style.display = fallbackForm.style.display === 'none' ? 'grid' : 'none';
+                    });
+                }
+            }
+
+            function armFlashAutoDismiss() {
+                if (!isLegacyMode()) {
+                    return;
+                }
+
+                const flashMessages = document.querySelectorAll('.chat-cgene-flash');
+
+                flashMessages.forEach(function (flashMessage) {
+                    if (
+                        !(flashMessage instanceof HTMLElement)
+                        || flashMessage.dataset.autoDismissArmed === '1'
+                        || flashMessage.closest('[data-budget-notice-host="1"]')
+                    ) {
+                        return;
+                    }
+
+                    flashMessage.dataset.autoDismissArmed = '1';
+                    window.setTimeout(function () {
+                        const parent = flashMessage.parentElement;
+                        flashMessage.remove();
+
+                        if (
+                            parent instanceof HTMLElement
+                            && (parent.classList.contains('chat-cgene-flash-list') || parent.classList.contains('chat-cgene-composer-flash-list'))
+                            && !parent.children.length
+                        ) {
+                            parent.remove();
+                        }
+                    }, flashDismissDelayMs);
+                });
+            }
+
+            function renderTokenManagementFallback() {
+                const bootstrap = setBootstrapState(readBootstrapState());
+                const sidebar = bootstrap && bootstrap.sidebar ? bootstrap.sidebar : null;
+                const ui = bootstrap && bootstrap.ui ? bootstrap.ui : null;
+                const api = bootstrap && bootstrap.api ? bootstrap.api : null;
+                const modelSelect = document.querySelector('select[name="model"]');
+                const progressShell = document.querySelector('.chat-cgene-progress-shell');
+
+                if (!sidebar || !ui || !api || !(modelSelect instanceof HTMLSelectElement) || !progressShell) {
+                    return;
+                }
+
+                const modelForm = modelSelect.closest('form');
+                if (!(modelForm instanceof HTMLFormElement)) {
+                    return;
+                }
+
+                let tokenControl = modelForm.querySelector('[data-token-management-fallback="control"]');
+                if (!tokenControl) {
+                    tokenControl = document.createElement('div');
+                    tokenControl.setAttribute('data-token-management-fallback', 'control');
+                    tokenControl.innerHTML = [
+                        '<input type="hidden" name="automatic_token_management" value="0" data-token-management-hidden="1">',
+                        '<label class="chat-cgene-checkbox-line">',
+                        '  <input type="checkbox" name="automatic_token_management" value="1" data-token-management-checkbox="1">',
+                        `  <span>${tokenTexts.checkbox}</span>`,
+                        '</label>',
+                        '<p class="chat-cgene-caption" data-token-management-caption="1"></p>'
+                    ].join('');
+                    modelForm.appendChild(tokenControl);
+
+                    const checkbox = tokenControl.querySelector('[data-token-management-checkbox="1"]');
+                    const hiddenField = tokenControl.querySelector('[data-token-management-hidden="1"]');
+                    const caption = tokenControl.querySelector('[data-token-management-caption="1"]');
+
+                    if (checkbox instanceof HTMLInputElement && hiddenField instanceof HTMLInputElement && caption instanceof HTMLElement) {
+                        checkbox.addEventListener('change', async function () {
+                            hiddenField.value = checkbox.checked ? '1' : '0';
+                            caption.textContent = checkbox.checked ? tokenTexts.enabledHelp : tokenTexts.disabledHelp;
+
+                            const body = new FormData();
+                            body.set('action', 'update_sidebar');
+                            body.set('automatic_token_management', checkbox.checked ? '1' : '0');
+
+                            try {
+                                const csrfToken = document.querySelector('[name="csrfmiddlewaretoken"]')?.value || '';
+                                const response = await window.fetch(api.sidebarUpdateUrl, {
+                                    method: 'POST',
+                                    body,
+                                    headers: {
+                                        'X-Requested-With': 'fetch',
+                                        ...(csrfToken ? { 'X-CSRFToken': csrfToken } : {}),
+                                    },
+                                    credentials: 'same-origin',
+                                });
+
+                                if (!response.ok) {
+                                    throw new Error(`Falha na requisicao: ${response.status}`);
+                                }
+
+                                const payload = await response.json();
+                                if (payload && payload.bootstrap) {
+                                    setBootstrapState(payload.bootstrap);
+                                    window.dispatchEvent(new CustomEvent('chat-cgene:fallback-bootstrap-updated'));
+                                }
+                            } catch (error) {
+                                console.error(error);
+                                modelForm.requestSubmit();
+                            }
+                        });
+                    }
+                }
+
+                const checkbox = tokenControl.querySelector('[data-token-management-checkbox="1"]');
+                const hiddenField = tokenControl.querySelector('[data-token-management-hidden="1"]');
+                const caption = tokenControl.querySelector('[data-token-management-caption="1"]');
+
+                if (checkbox instanceof HTMLInputElement) {
+                    checkbox.checked = Boolean(sidebar.automaticTokenManagement);
+                }
+                if (hiddenField instanceof HTMLInputElement) {
+                    hiddenField.value = sidebar.automaticTokenManagement ? '1' : '0';
+                }
+                if (caption instanceof HTMLElement) {
+                    caption.textContent = sidebar.automaticTokenManagement ? tokenTexts.enabledHelp : tokenTexts.disabledHelp;
+                }
+
+                let tokenIndicators = progressShell.querySelector('[data-token-management-fallback="indicators"]');
+                if (!tokenIndicators) {
+                    tokenIndicators = document.createElement('div');
+                    tokenIndicators.setAttribute('data-token-management-fallback', 'indicators');
+                    progressShell.appendChild(tokenIndicators);
+                }
+
+                tokenIndicators.innerHTML = [
+                    `<p class="chat-cgene-caption">${tokenTexts.input}: ${ui.contextTokens} tokens</p>`,
+                    `<p class="chat-cgene-caption">${tokenTexts.output}: ${ui.calculatedOutputTokens} tokens</p>`,
+                    `<p class="chat-cgene-caption">${tokenTexts.window}: ${ui.contextWindowTokens} tokens</p>`,
+                    `<p class="chat-cgene-caption">${tokenTexts.remaining}: ${ui.remainingWindowTokens} tokens</p>`,
+                    ui.automaticTokenManagement && ui.outputReduced ? `<p class="chat-cgene-alert">${tokenTexts.reduced}</p>` : '',
+                    ui.inputExceedsWindow ? `<p class="chat-cgene-alert chat-cgene-alert-warning">${tokenTexts.exceeded}</p>` : ''
+                ].join('');
+
+                const totalCaption = progressShell.querySelector('.chat-cgene-caption');
+                if (totalCaption) {
+                    totalCaption.textContent = `Total selecionado: ${ui.contextTokens} / ${ui.contextWindowTokens} tokens`;
+                }
+            }
+
+            function initLegacyCompatibility() {
+                if (state.legacyCompatibilityInitialized) {
+                    return;
+                }
+
+                state.legacyCompatibilityInitialized = true;
+                window.__CHAT_CGENE_RUNTIME_MODE__ = 'legacy';
+                readBootstrapState();
+                patchFetchBootstrapUpdates();
+                attachApiKeyFallback();
+                renderTokenManagementFallback();
+                armFlashAutoDismiss();
+
+                const legacyBootstrapEvents = [
+                    'chat-cgene:bootstrap-updated',
+                    'chat-cgene:fallback-bootstrap-updated',
+                ];
+
+                const legacyRefreshers = [
+                    renderTokenManagementFallback,
+                    armFlashAutoDismiss,
+                ];
+
+                legacyBootstrapEvents.forEach((eventName) => {
+                    legacyRefreshers.forEach((callback) => {
+                        window.addEventListener(eventName, callback);
+                    });
+                });
+            }
+
+            function tryInitLegacyCompatibility() {
+                if (!window.__CHAT_CGENE_ISLANDS_READY__) {
+                    initLegacyCompatibility();
+                }
+            }
+
+            window.addEventListener('load', function () {
+                window.setTimeout(tryInitLegacyCompatibility, 150);
+            }, { once: true });
+
+            window.setTimeout(tryInitLegacyCompatibility, 600);
+        })();
+    </script>
 </body>
 </html>
 

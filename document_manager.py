@@ -10,17 +10,21 @@ import re
 import shutil
 import ssl
 import subprocess
+import zipfile
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
+import py7zr
 import pytesseract
+import rarfile
 from PIL import Image
 from docx import Document
 from openpyxl import load_workbook
 from pptx import Presentation
+import tiktoken
 
 from config import (
     UPLOADS_DIR,
@@ -80,6 +84,8 @@ SUPPORTED_IN_ARCHIVE_EXTENSIONS = (
         ".pdf",
     }
 )
+
+TOKEN_ENCODING = tiktoken.get_encoding("cl100k_base")
 
 # Limites para evitar Markdown excessivamente grande.
 MAX_EXCEL_ROWS = 5_000
@@ -1400,8 +1406,25 @@ def read_image_file_local(path: Path) -> str:
     return text
 
 
-def find_7z_executable() -> str:
-    configured_path = os.getenv("SEVEN_ZIP_PATH") or os.getenv("ZIP_7Z_PATH")
+def find_archive_extractor() -> tuple[str, str]:
+    configured_path = (
+        os.getenv("ARCHIVE_EXTRACTOR_PATH")
+        or os.getenv("SEVEN_ZIP_PATH")
+        or os.getenv("ZIP_7Z_PATH")
+        or os.getenv("WINRAR_PATH")
+        or os.getenv("UNRAR_PATH")
+    )
+
+    def detect_extractor_type(candidate: Path) -> str | None:
+        name = candidate.name.lower()
+
+        if name in {"7z.exe", "7za.exe", "7zr.exe", "7z", "7za", "7zr"}:
+            return "7zip"
+
+        if name in {"winrar.exe", "rar.exe", "unrar.exe", "winrar", "rar", "unrar"}:
+            return "winrar"
+
+        return None
 
     if configured_path:
         configured = Path(configured_path)
@@ -1411,19 +1434,43 @@ def find_7z_executable() -> str:
                 candidate = configured / executable_name
 
                 if candidate.exists():
-                    return str(candidate)
+                    return ("7zip", str(candidate))
+
+            for executable_name in (
+                "WinRAR.exe",
+                "Rar.exe",
+                "UnRAR.exe",
+                "winrar.exe",
+                "rar.exe",
+                "unrar.exe",
+            ):
+                candidate = configured / executable_name
+
+                if candidate.exists():
+                    return ("winrar", str(candidate))
         elif configured.exists():
-            return str(configured)
+            extractor_type = detect_extractor_type(configured)
+
+            if extractor_type:
+                return (extractor_type, str(configured))
 
     for command in ("7z", "7za", "7zr"):
         executable = shutil.which(command)
 
         if executable:
-            return executable
+            return ("7zip", executable)
+
+    for command in ("winrar", "rar", "unrar"):
+        executable = shutil.which(command)
+
+        if executable:
+            return ("winrar", executable)
 
     candidates = [
         Path("C:/Program Files/7-Zip"),
         Path("C:/Program Files (x86)/7-Zip"),
+        Path("C:/Program Files/WinRAR"),
+        Path("C:/Program Files (x86)/WinRAR"),
     ]
 
     for candidate_dir in candidates:
@@ -1431,15 +1478,22 @@ def find_7z_executable() -> str:
             candidate = candidate_dir / executable_name
 
             if candidate.exists():
-                return str(candidate)
+                return ("7zip", str(candidate))
+
+        for executable_name in ("WinRAR.exe", "Rar.exe", "UnRAR.exe"):
+            candidate = candidate_dir / executable_name
+
+            if candidate.exists():
+                return ("winrar", str(candidate))
 
     raise FileNotFoundError(
-        "7-Zip nao encontrado. Instale o 7-Zip, adicione 7z.exe ao PATH "
-        "ou configure SEVEN_ZIP_PATH com o caminho do executavel."
+        "Nenhum extrator compativel foi encontrado. Instale 7-Zip ou WinRAR, "
+        "adicione o executavel ao PATH ou configure ARCHIVE_EXTRACTOR_PATH, "
+        "SEVEN_ZIP_PATH, WINRAR_PATH ou UNRAR_PATH com o caminho do executavel."
     )
 
 
-def extract_archive(path: Path) -> Path:
+def create_archive_extract_dir(path: Path) -> Path:
     archive_hash = calculate_file_hash(path)
     extract_dir = CACHE_DIR / "archives" / f"{archive_hash}_{path.stem}"
 
@@ -1450,17 +1504,63 @@ def extract_archive(path: Path) -> Path:
         parents=True,
         exist_ok=True,
     )
+    return extract_dir
 
-    executable = find_7z_executable()
-    result = subprocess.run(
-        [
+
+def extract_zip_archive(path: Path, extract_dir: Path) -> None:
+    with zipfile.ZipFile(path) as archive_file:
+        archive_file.extractall(extract_dir)
+
+
+def extract_7z_archive(path: Path, extract_dir: Path) -> None:
+    try:
+        with py7zr.SevenZipFile(path, mode="r") as archive_file:
+            archive_file.extractall(path=extract_dir)
+    except (py7zr.exceptions.ArchiveError, OSError):
+        extract_with_external_extractor(path, extract_dir)
+
+
+def prepare_rarfile_tool() -> None:
+    rarfile.BSDTAR_TOOL = "tar"
+    rarfile.tool_setup(force=True)
+
+
+def extract_rar_archive(path: Path, extract_dir: Path) -> None:
+    try:
+        prepare_rarfile_tool()
+        with rarfile.RarFile(path) as archive_file:
+            archive_file.extractall(path=extract_dir)
+    except (rarfile.Error, OSError):
+        extract_with_external_extractor(path, extract_dir)
+
+
+def extract_with_external_extractor(path: Path, extract_dir: Path) -> None:
+    extractor_type, executable = find_archive_extractor()
+
+    if extractor_type == "7zip":
+        command = [
             executable,
             "x",
             str(path),
             f"-o{extract_dir}",
             "-y",
             "-bd",
-        ],
+        ]
+        tool_name = "7-Zip"
+    else:
+        command = [
+            executable,
+            "x",
+            "-ibck",
+            "-y",
+            "-o+",
+            str(path),
+            f"{extract_dir}{os.sep}",
+        ]
+        tool_name = "WinRAR"
+
+    result = subprocess.run(
+        command,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -1470,14 +1570,40 @@ def extract_archive(path: Path) -> Path:
     )
 
     if result.returncode != 0:
+        raise RuntimeError(
+            f"Nao foi possivel extrair o arquivo compactado com {tool_name}: "
+            f"{result.stderr or result.stdout}"
+        )
+
+
+def extract_archive(path: Path) -> Path:
+    extract_dir = create_archive_extract_dir(path)
+
+    try:
+        if path.suffix.lower() == ".zip":
+            extract_zip_archive(path, extract_dir)
+        elif path.suffix.lower() == ".7z":
+            extract_7z_archive(path, extract_dir)
+        elif path.suffix.lower() == ".rar":
+            extract_rar_archive(path, extract_dir)
+        else:
+            extract_with_external_extractor(path, extract_dir)
+    except (
+        zipfile.BadZipFile,
+        py7zr.exceptions.Bad7zFile,
+        py7zr.exceptions.CrcError,
+        rarfile.Error,
+        OSError,
+        RuntimeError,
+    ) as exc:
         shutil.rmtree(
             extract_dir,
             ignore_errors=True,
         )
         raise RuntimeError(
-            "Nao foi possivel extrair o arquivo compactado com 7-Zip: "
-            f"{result.stderr or result.stdout}"
-        )
+            "Nao foi possivel extrair o arquivo compactado: "
+            f"{exc}"
+        ) from exc
 
     return extract_dir
 
@@ -1821,6 +1947,11 @@ def load_markdown_document(
 def estimate_tokens(text: str) -> int:
     if not text:
         return 0
+
+    try:
+        return len(TOKEN_ENCODING.encode(text, disallowed_special=()))
+    except Exception:
+        pass
 
     return max(
         1,

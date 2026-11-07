@@ -32,6 +32,65 @@ def load_chat_cgene_env() -> None:
         load_env_file(PROJECT_ENV, override=True)
 
 
+def update_env_file(env_path: Path, updates: dict[str, str]) -> None:
+    if not updates:
+        return
+
+    lines = []
+    if env_path.exists():
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+
+    remaining = dict(updates)
+    rewritten_lines: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in line:
+            rewritten_lines.append(line)
+            continue
+
+        key, _ = line.split("=", 1)
+        normalized_key = key.strip()
+        if normalized_key in remaining:
+            rewritten_lines.append(f"{normalized_key}={remaining.pop(normalized_key)}")
+        else:
+            rewritten_lines.append(line)
+
+    if rewritten_lines and rewritten_lines[-1].strip():
+        rewritten_lines.append("")
+
+    for key, value in remaining.items():
+        rewritten_lines.append(f"{key}={value}")
+
+    env_path.write_text("\n".join(rewritten_lines).rstrip() + "\n", encoding="utf-8")
+
+
+def save_project_api_keys(*, lia_api_key: str = "", lia_gpt_api_key: str = "") -> list[str]:
+    updates: dict[str, str] = {}
+
+    if lia_api_key.strip():
+        updates["LIA_API_KEY"] = lia_api_key.strip()
+    if lia_gpt_api_key.strip():
+        updates["LIA_GPT_API_KEY"] = lia_gpt_api_key.strip()
+
+    if not updates:
+        raise ValueError("Informe ao menos uma chave para salvar.")
+
+    update_env_file(PROJECT_ENV, updates)
+    for key, value in updates.items():
+        os.environ[key] = value
+
+    return list(updates.keys())
+
+
+def get_api_key_status() -> dict[str, bool | str]:
+    load_chat_cgene_env()
+    return {
+        "lia_configured": bool((os.getenv("LIA_API_KEY") or "").strip()),
+        "lia_gpt_configured": bool((os.getenv("LIA_GPT_API_KEY") or "").strip()),
+        "project_env_file": str(PROJECT_ENV),
+    }
+
+
 def env_flag(name: str, default: bool = False) -> bool:
     raw_value = os.getenv(name)
     if raw_value is None:

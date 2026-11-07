@@ -1,5 +1,6 @@
 $ProjectDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Python = Join-Path $ProjectDir ".venv\Scripts\python.exe"
+. (Join-Path $ProjectDir "python_env.ps1")
+. (Join-Path $ProjectDir "runtime_portability.ps1")
 $Manage = Join-Path $ProjectDir "manage.py"
 $PreferredPort = 8000
 $MaxPort = 8099
@@ -59,11 +60,23 @@ function Stop-ProjectServer {
     }
 }
 
-if (-not (Test-Path -LiteralPath $Python)) {
-    Write-Error "Nenhum Python executavel foi encontrado em .venv. Recrie o ambiente virtual do projeto."
+try {
+    $Python = Get-ProjectPython -ProjectDir $ProjectDir
+}
+catch {
+    Write-Error $_.Exception.Message
     exit 1
 }
 
+try {
+    Ensure-FrontendAssets -ProjectDir $ProjectDir
+}
+catch {
+    Write-Error $_.Exception.Message
+    exit 1
+}
+
+Write-Host "Usando Python em $Python"
 Set-Location -LiteralPath $ProjectDir
 Stop-ProjectServer
 $Port = Get-FreePort
@@ -71,16 +84,21 @@ $Port = Get-FreePort
 Write-Host "Chat CGENE em modo desenvolvimento"
 Write-Host "URL: http://127.0.0.1:$Port"
 Write-Host "Mantenha esta janela aberta para ver logs, erros e recarregamentos."
+Write-Host "Use CHAT_CGENE_BROWSER=edge ou CHAT_CGENE_BROWSER=chrome para preferir um navegador."
 Write-Host ""
 
 Start-Process `
     -FilePath "powershell.exe" `
     -ArgumentList @(
         "-NoProfile",
-        "-WindowStyle",
-        "Hidden",
-        "-Command",
-        "Start-Sleep -Seconds 3; Start-Process 'http://127.0.0.1:$Port'"
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        (Join-Path $ProjectDir "runtime_portability.ps1"),
+        "-OpenBrowserUrl",
+        "http://127.0.0.1:$Port",
+        "-DelaySeconds",
+        "3"
     ) `
     -WindowStyle Hidden
 

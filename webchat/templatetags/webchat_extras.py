@@ -65,9 +65,11 @@ def webchat_frontend_assets() -> str:
     dev_entrypoint = getattr(settings, "FRONTEND_DEV_ENTRYPOINT", "src/main.jsx")
     build_entrypoint = getattr(settings, "FRONTEND_BUILD_ENTRYPOINT", "index.html")
     static_subdir = getattr(settings, "FRONTEND_STATIC_SUBDIR", "frontend")
+    runtime_mode = getattr(settings, "FRONTEND_RUNTIME_MODE", "auto")
     global_version = '20261009-6'
 
-    if dev_server_url:
+    use_dev_server = bool(dev_server_url) and runtime_mode != "build"
+    if use_dev_server:
         return mark_safe(
             "\n".join(
                 [

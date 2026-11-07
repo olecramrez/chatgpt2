@@ -85,14 +85,6 @@ export default function App({ bootstrap }) {
       ></button>
 
       <main className="chat-cgene-main">
-        {currentBootstrap.flashMessages?.length ? (
-          <div className="chat-cgene-flash-list">
-            {currentBootstrap.flashMessages.map((message, index) => (
-              <div key={`${message.tags}-${index}`} className={`chat-cgene-flash chat-cgene-flash-${message.tags || 'info'}`}>{message.text}</div>
-            ))}
-          </div>
-        ) : null}
-
         <header className="chat-cgene-header">
           <h1>{currentBootstrap.conversation.title || TEXT.appTitle}</h1>
           <p className="chat-cgene-subtitle">{TEXT.chatSubtitle}</p>
@@ -108,7 +100,7 @@ export default function App({ bootstrap }) {
           </form>
         ) : null}
 
-        <Composer bootstrap={currentBootstrap} />
+    		<Composer bootstrap={currentBootstrap} />
       </main>
     </div>
   );

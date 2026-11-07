@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
 
+import { getBootstrap } from '../bootstrapStore';
+import { emitNotice } from '../noticeBus';
 import { requestBootstrapUpdate } from '../utils/bootstrapMutations';
 import { escapeHtml } from '../utils/forms';
 
@@ -33,14 +35,7 @@ export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
       }
     };
 
-    const submitChatAsync = async () => {
-      const formData = new FormData(composerForm);
-      const payload = await requestBootstrapUpdate(bootstrap.api.chatSubmitUrl, {
-        method: 'POST',
-        body: formData,
-        setBootstrap,
-      });
-
+    const hidePendingState = () => {
       if (pendingUserMessage) {
         pendingUserMessage.hidden = true;
       }
@@ -58,7 +53,17 @@ export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
       if (submitButton instanceof HTMLButtonElement) {
         submitButton.disabled = false;
       }
+    };
 
+    const submitChatAsync = async () => {
+      const formData = new FormData(composerForm);
+      const payload = await requestBootstrapUpdate(bootstrap.api.chatSubmitUrl, {
+        method: 'POST',
+        body: formData,
+        setBootstrap,
+      });
+
+      hidePendingState();
       return payload;
     };
 
@@ -102,6 +107,45 @@ export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
       }
     };
 
+    const parseFormattedTokenCount = (value) => {
+      const numeric = String(value || '').replaceAll('.', '').replace(/[^0-9]/g, '');
+      return numeric ? Number.parseInt(numeric, 10) : 0;
+    };
+
+    const estimatePromptTokens = (value) => {
+      const text = String(value || '').trim();
+      if (!text) {
+        return 0;
+      }
+
+      return Math.max(1, Math.ceil(text.length / 4));
+    };
+
+    const emitImmediateBudgetNotice = (promptText) => {
+      const currentBootstrap = getBootstrap();
+      const ui = currentBootstrap?.ui;
+      if (!ui) {
+        return;
+      }
+
+      const promptTokens = estimatePromptTokens(promptText);
+      const baseInputTokens = parseFormattedTokenCount(ui.contextTokens);
+      const contextWindowTokens = parseFormattedTokenCount(ui.contextWindowTokens);
+      const modelMaxOutputTokens = parseFormattedTokenCount(ui.modelMaxOutputTokens);
+      const calculatedOutputTokens = parseFormattedTokenCount(ui.calculatedOutputTokens);
+      const estimatedInputTokens = baseInputTokens + promptTokens;
+      const estimatedRemainingTokens = Math.max(contextWindowTokens - estimatedInputTokens, 0);
+      const estimatedOutputTokens = ui.automaticTokenManagement
+        ? Math.max(Math.min(modelMaxOutputTokens, estimatedRemainingTokens - 1024), 0)
+        : calculatedOutputTokens;
+
+      const text = ui.automaticTokenManagement
+        ? `Previsao antes do envio: entrada ${estimatedInputTokens.toLocaleString('pt-BR')} tokens, saida maxima ${estimatedOutputTokens.toLocaleString('pt-BR')} tokens, janela restante ${estimatedRemainingTokens.toLocaleString('pt-BR')} tokens.`
+        : `Previsao antes do envio: entrada ${estimatedInputTokens.toLocaleString('pt-BR')} tokens, saida maxima usada ${estimatedOutputTokens.toLocaleString('pt-BR')} tokens, janela restante ${estimatedRemainingTokens.toLocaleString('pt-BR')} tokens. Gerenciamento automatico de tokens esta desligado.`;
+
+      emitNotice({ id: Date.now(), text, variant: 'info' });
+    };
+
     const showProcessingState = () => {
       const text = prompt.value.trim();
       const currentFileInput = composerForm.querySelector('input[name="documents"]');
@@ -111,6 +155,10 @@ export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
 
       if (!text && !hasFiles) {
         return false;
+      }
+
+      if (!isAttachmentOnly) {
+        emitImmediateBudgetNotice(text);
       }
 
       if (pendingUserMessage && pendingUserContent) {
@@ -260,12 +308,17 @@ export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
       }
     };
 
+    const onBootstrapUpdated = () => {
+      hidePendingState();
+    };
+
     prompt.addEventListener('mouseup', rememberPromptHeight);
     prompt.addEventListener('keyup', rememberPromptHeight);
     prompt.addEventListener('keydown', onPromptKeyDown);
     fileInput?.addEventListener('change', submitSelectedFiles);
     composerForm.addEventListener('submit', rememberPromptHeight);
     composerForm.addEventListener('submit', onComposerSubmit);
+    window.addEventListener('chat-cgene:bootstrap-updated', onBootstrapUpdated);
 
     return () => {
       prompt.removeEventListener('mouseup', rememberPromptHeight);
@@ -274,6 +327,7 @@ export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
       fileInput?.removeEventListener('change', submitSelectedFiles);
       composerForm.removeEventListener('submit', rememberPromptHeight);
       composerForm.removeEventListener('submit', onComposerSubmit);
+      window.removeEventListener('chat-cgene:bootstrap-updated', onBootstrapUpdated);
     };
   }, [bootstrap.api.chatSubmitUrl, conversationId, setBootstrap]);
 }

@@ -25,7 +25,7 @@ export function useSidebarBehavior(appRef, resizerRef, sidebarRef, restoreToken)
 
     const storageKey = 'chat-cgene-sidebar-width';
     const minWidth = 280;
-    const maxWidth = 720;
+    const maxWidth = 480;
 
     const savedScrollTop = Number(window.localStorage.getItem(SIDEBAR_SCROLL_KEY));
     const restoreSidebarScroll = () => {
@@ -68,6 +68,8 @@ export function useSidebarBehavior(appRef, resizerRef, sidebarRef, restoreToken)
     const savedWidth = Number(window.localStorage.getItem(storageKey));
     if (!Number.isNaN(savedWidth) && savedWidth) {
       setSidebarWidth(savedWidth);
+    } else {
+      setSidebarWidth(360);
     }
 
     let isDragging = false;

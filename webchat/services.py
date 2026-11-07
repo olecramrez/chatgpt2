@@ -71,6 +71,31 @@ FILE_SPLIT_TOKEN_OPTIONS = {
 }
 DEFAULT_FILE_SPLIT_LABEL = "200 mil tokens"
 CONTEXT_METER_MAX_TOKENS = 500_000
+DEFAULT_AUTOMATIC_TOKEN_MANAGEMENT = False
+OUTPUT_TOKEN_SAFETY_MARGIN = 1_024
+
+
+def _env_int(name: str, default: int) -> int:
+    raw_value = os.getenv(name)
+    if raw_value is None:
+        return default
+
+    try:
+        return max(1, int(str(raw_value).strip()))
+    except (TypeError, ValueError):
+        return default
+
+
+MODEL_TOKEN_LIMITS = {
+    "gpt-5.4": {
+        "context_window_tokens": _env_int("CHAT_CGENE_GPT_5_4_CONTEXT_WINDOW_TOKENS", 1_000_000),
+        "max_output_tokens": _env_int("CHAT_CGENE_GPT_5_4_MAX_OUTPUT_TOKENS", 120_000),
+    },
+    "deepseek-ai/DeepSeek-V4-Flash": {
+        "context_window_tokens": _env_int("CHAT_CGENE_DEEPSEEK_V4_FLASH_CONTEXT_WINDOW_TOKENS", 500_000),
+        "max_output_tokens": _env_int("CHAT_CGENE_DEEPSEEK_V4_FLASH_MAX_OUTPUT_TOKENS", 350_000),
+    },
+}
 OCR_MODE_OPTIONS = {
     "Auto": "auto",
     "Sempre Mistral": "mistral",
@@ -225,6 +250,22 @@ def current_datetime_context() -> str:
     return f"Data e hora atuais: {now.strftime('%d/%m/%Y %H:%M')}, fuso America/Sao_Paulo."
 
 
+def get_model_token_limits(model: str) -> dict[str, int]:
+    configured_limits = MODEL_TOKEN_LIMITS.get(model, {})
+    context_window_tokens = max(
+        1,
+        int(configured_limits.get("context_window_tokens", CONTEXT_METER_MAX_TOKENS)),
+    )
+    max_output_tokens = max(
+        1,
+        int(configured_limits.get("max_output_tokens", min(120_000, context_window_tokens))),
+    )
+    return {
+        "context_window_tokens": context_window_tokens,
+        "max_output_tokens": min(max_output_tokens, context_window_tokens),
+    }
+
+
 def build_messages_for_llm(conversation: dict) -> list[dict]:
     messages = [{
         "role": "system",
@@ -253,6 +294,68 @@ def build_messages_for_llm(conversation: dict) -> list[dict]:
             continue
         messages.append({"role": role, "content": message.get("content", "")})
     return messages
+
+
+def calculate_input_tokens(conversation: dict) -> int:
+    total = estimate_tokens(
+        f"{conversation.get('system_prompt', SYSTEM_PROMPT)}\n\n{current_datetime_context()}"
+    )
+
+    enabled_documents = [document for document in conversation.get("documents", []) if is_document_enabled(document)]
+    if enabled_documents:
+        total += estimate_tokens(
+            "A seguir estão os documentos anexados a esta conversa. Use-os como fonte quando forem relevantes para a pergunta do usuário."
+        )
+        for index, document in enumerate(enabled_documents, start=1):
+            document_name = document.get("name", f"Documento {index}")
+            total += estimate_tokens(
+                f"===== INÍCIO DO DOCUMENTO {index}: {document_name} ====="
+            )
+            total += int(document.get("tokens_estimated", 0) or 0)
+            total += estimate_tokens(
+                f"===== FIM DO DOCUMENTO {index}: {document_name} ====="
+            )
+
+    for message in conversation.get("messages", []):
+        if message.get("role") != "system":
+            total += estimate_tokens(message.get("content", ""))
+
+    return total
+
+
+def calculate_output_token_budget(conversation: dict, model: str, messages: list[dict] | None = None) -> dict[str, int | bool]:
+    token_limits = get_model_token_limits(model)
+    input_tokens = calculate_input_tokens(conversation)
+    if messages is not None:
+        serialized_messages = json.dumps(
+            [
+                {
+                    "role": message.get("role", ""),
+                    "content": message.get("content", ""),
+                }
+                for message in messages
+                if message.get("role") in {"system", "user", "assistant"}
+            ],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        input_tokens = estimate_tokens(serialized_messages)
+    remaining_window_tokens = max(token_limits["context_window_tokens"] - input_tokens, 0)
+    safe_remaining_window_tokens = max(remaining_window_tokens - OUTPUT_TOKEN_SAFETY_MARGIN, 0)
+    available_output_tokens = min(
+        token_limits["max_output_tokens"],
+        safe_remaining_window_tokens,
+    )
+    return {
+        "input_tokens": input_tokens,
+        "context_window_tokens": token_limits["context_window_tokens"],
+        "remaining_window_tokens": remaining_window_tokens,
+        "safe_remaining_window_tokens": safe_remaining_window_tokens,
+        "model_max_output_tokens": token_limits["max_output_tokens"],
+        "available_output_tokens": available_output_tokens,
+        "output_reduced": available_output_tokens < token_limits["max_output_tokens"],
+        "input_exceeds_window": input_tokens >= token_limits["context_window_tokens"],
+    }
 
 
 def calculate_context_tokens(conversation: dict) -> int:

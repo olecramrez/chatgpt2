@@ -1,1 +1,0 @@
-& (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'stop_chat_cgene.ps1')

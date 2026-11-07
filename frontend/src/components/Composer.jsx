@@ -1,7 +1,7 @@
 import { TEXT } from '../constants';
 import { CsrfToken, HiddenInput } from './FormBits';
 
-export function Composer({ bootstrap }) {
+export function Composer({ bootstrap, notice = null }) {
   const { conversation, csrfToken } = bootstrap;
 
   return (
@@ -17,6 +17,11 @@ export function Composer({ bootstrap }) {
       <HiddenInput id="chat-cgene-prompt-snapshot" name="prompt_snapshot" value="" />
       <HiddenInput id="chat-cgene-attachment-only-mode" name="attachment_only_mode" value="0" />
       <div className="chat-cgene-composer-box">
+        {notice?.text ? (
+          <div className="chat-cgene-composer-flash-list">
+            <div className={`chat-cgene-flash chat-cgene-flash-${notice.variant || 'info'}`}>{notice.text}</div>
+          </div>
+        ) : null}
         <div className="chat-cgene-composer-top-row">
           <div className="chat-cgene-prompt-stack">
             <textarea name="prompt" id="chat-cgene-prompt" placeholder={TEXT.composerPlaceholder} className="chat-cgene-textarea"></textarea>

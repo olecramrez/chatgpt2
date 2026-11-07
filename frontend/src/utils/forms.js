@@ -49,6 +49,13 @@ export function buildSidebarFormData(form, changedField) {
     }
   }
 
+  if (changedField.name !== 'automatic_token_management') {
+    const autoTokenInput = form.querySelector('[name="automatic_token_management"][type="checkbox"]');
+    if (autoTokenInput instanceof HTMLInputElement) {
+      formData.set('automatic_token_management', autoTokenInput.checked ? '1' : '0');
+    }
+  }
+
   if (changedField.name !== 'file_split_max_tokens') {
     const selectedSplit = form.querySelector('[name="file_split_max_tokens"]:checked');
     if (selectedSplit instanceof HTMLInputElement) {

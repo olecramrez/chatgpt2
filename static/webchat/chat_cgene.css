@@ -380,6 +380,20 @@ details summary {
     margin-bottom: 0.6rem;
 }
 
+.chat-cgene-composer-flash-list {
+    display: grid;
+    gap: 0.5rem;
+    margin-bottom: 0.9rem;
+}
+
+.chat-cgene-template-notice-host {
+    margin-bottom: 0.75rem;
+}
+
+.chat-cgene-template-notice-host[hidden] {
+    display: none;
+}
+
 .chat-cgene-flash {
     padding: 0.7rem 0.85rem;
     border-radius: 10px;
@@ -593,9 +607,9 @@ details summary {
     border-color: transparent transparent rgba(21, 94, 239, 0.28) transparent;
 }
 
-.chat-cgene-composer-actions {
+.chat-cgene-composer-box .chat-cgene-composer-actions {
     display: grid;
-    grid-template-columns: auto clamp(8rem, 20vw, 15rem) minmax(18rem, 42rem) 1fr;
+    grid-template-columns: minmax(18rem, 42rem) 1fr auto;
     gap: 0;
     align-items: start;
     padding-top: 0.75rem;
@@ -613,19 +627,25 @@ details summary {
     border: 0;
 }
 
-.chat-cgene-attachment-group {
+.chat-cgene-composer-box .chat-cgene-attachment-group {
     display: grid;
     gap: 0.35rem;
     align-items: start;
     justify-items: start;
+    text-align: left;
     grid-row: 1;
-    grid-column: 3;
+    grid-column: 1;
     width: min(42rem, 100%);
+    justify-self: start;
+    margin-right: auto;
 }
 
-.chat-cgene-file-trigger {
+.chat-cgene-composer-box .chat-cgene-file-trigger {
     width: auto;
     margin-top: 0;
+    justify-content: flex-start;
+    justify-self: start;
+    text-align: left;
 }
 
 .chat-cgene-file-note {
@@ -642,7 +662,7 @@ details summary {
     align-self: start;
     grid-row: 1;
     justify-self: end;
-    grid-column: 4;
+    grid-column: 3;
 }
 
 .chat-cgene-composer-hint {

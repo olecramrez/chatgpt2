@@ -17,6 +17,7 @@ export async function requestBootstrapUpdate(url, { method = 'POST', body, setBo
   const payload = await response.json();
   if (payload?.bootstrap) {
     setBootstrap(payload.bootstrap);
+    window.dispatchEvent(new CustomEvent('chat-cgene:bootstrap-updated'));
   }
 
   return payload;

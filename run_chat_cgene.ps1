@@ -1,5 +1,6 @@
 $ProjectDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Python = Join-Path $ProjectDir ".venv\Scripts\python.exe"
+. (Join-Path $ProjectDir "python_env.ps1")
+. (Join-Path $ProjectDir "runtime_portability.ps1")
 $Manage = Join-Path $ProjectDir "manage.py"
 $PreferredPort = 8000
 $MaxPort = 8099
@@ -95,15 +96,31 @@ function Wait-LocalPort {
     return $false
 }
 
-if (-not (Test-Path -LiteralPath $Python)) {
-    Write-Status "Nenhum Python executavel foi encontrado em .venv."
+try {
+    $Python = Get-ProjectPython -ProjectDir $ProjectDir
+}
+catch {
+    Write-Status $_.Exception.Message
     [System.Windows.Forms.MessageBox]::Show(
-        "Nenhum Python executavel foi encontrado em .venv. Recrie o ambiente virtual do projeto.",
+        $_.Exception.Message,
         "Chat CGENE"
     ) | Out-Null
     exit 1
 }
 
+try {
+    Ensure-FrontendAssets -ProjectDir $ProjectDir
+}
+catch {
+    Write-Status $_.Exception.Message
+    [System.Windows.Forms.MessageBox]::Show(
+        $_.Exception.Message,
+        "Chat CGENE"
+    ) | Out-Null
+    exit 1
+}
+
+Write-Status "Usando Python em $Python"
 Write-Status "Iniciando o Chat CGENE. Aguarde..."
 Stop-ProjectServer
 Write-Status "Procurando uma porta livre para o servidor..."
@@ -137,5 +154,5 @@ if (-not (Wait-LocalPort -Port $Port -TimeoutSeconds 30)) {
 }
 
 Write-Status "Abrindo o navegador em http://127.0.0.1:$Port"
-Start-Process "http://127.0.0.1:$Port"
-Write-Status "Chat CGENE iniciado com sucesso."
+Open-ChatBrowser -Url "http://127.0.0.1:$Port"
+Write-Status "Chat CGENE iniciado com sucesso. Use CHAT_CGENE_BROWSER=edge ou CHAT_CGENE_BROWSER=chrome para preferir um navegador."

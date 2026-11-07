@@ -41,10 +41,26 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap, setBootstrapPrese
   const { conversation, conversations, csrfToken, documents, downloads, indexableConversations, sidebar, ui } = bootstrap;
   const actionUrl = conversation.url;
   const [renameTitle, setRenameTitle] = useState(conversation.title ?? '');
+  const [showApiKeyEditor, setShowApiKeyEditor] = useState(false);
+  const [liaApiKey, setLiaApiKey] = useState('');
+  const [liaGptApiKey, setLiaGptApiKey] = useState('');
 
   useEffect(() => {
     setRenameTitle(conversation.title ?? '');
   }, [conversation.id, conversation.title]);
+
+  useEffect(() => {
+    setLiaApiKey('');
+    setLiaGptApiKey('');
+  }, [conversation.id]);
+
+  useEffect(() => {
+    if (bootstrap.flashMessages?.some((message) => (message.text || '').includes('Chaves salvas no .env'))) {
+      setShowApiKeyEditor(false);
+      setLiaApiKey('');
+      setLiaGptApiKey('');
+    }
+  }, [bootstrap.flashMessages]);
 
   const handleSidebarChange = async (event) => {
     const fallbackForm = event.currentTarget?.form;
@@ -93,6 +109,42 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap, setBootstrapPrese
       <div className="chat-cgene-sidebar-form">
           <section className="chat-cgene-section">
             <h1 className="chat-cgene-sidebar-title">{TEXT.appTitle}</h1>
+            <button
+              type="button"
+              className="chat-cgene-button"
+              onClick={() => setShowApiKeyEditor((value) => !value)}
+            >
+              {TEXT.apiKeyButton}
+            </button>
+            {showApiKeyEditor ? (
+              <form method="post" action={actionUrl} className="chat-cgene-stack" onSubmit={handleConversationSubmit} data-api-key-editor="react">
+                <CsrfToken token={csrfToken} />
+                <HiddenInput name="action" value="save_api_keys" />
+                <h2 className="chat-cgene-subheader">{TEXT.apiKeyEditorTitle}</h2>
+                <p className="chat-cgene-caption">{TEXT.apiKeyHelp}</p>
+                <p className="chat-cgene-caption">{`${TEXT.apiKeyLiaLabel}: ${sidebar.apiKeys?.lia_configured ? TEXT.apiKeyConfigured : TEXT.apiKeyMissing}`}</p>
+                <input
+                  type="password"
+                  name="lia_api_key"
+                  value={liaApiKey}
+                  onChange={(event) => setLiaApiKey(event.currentTarget.value)}
+                  className="chat-cgene-input"
+                  placeholder={TEXT.apiKeyLiaLabel}
+                  autoComplete="off"
+                />
+                <p className="chat-cgene-caption">{`${TEXT.apiKeyGptLabel}: ${sidebar.apiKeys?.lia_gpt_configured ? TEXT.apiKeyConfigured : TEXT.apiKeyMissing}`}</p>
+                <input
+                  type="password"
+                  name="lia_gpt_api_key"
+                  value={liaGptApiKey}
+                  onChange={(event) => setLiaGptApiKey(event.currentTarget.value)}
+                  className="chat-cgene-input"
+                  placeholder={TEXT.apiKeyGptLabel}
+                  autoComplete="off"
+                />
+                <button type="submit" className="chat-cgene-button chat-cgene-button-primary">{TEXT.apiKeySave}</button>
+              </form>
+            ) : null}
           </section>
 
           <section className="chat-cgene-section">
@@ -124,6 +176,20 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap, setBootstrapPrese
                   ))}
                 </div>
               ) : null}
+              <HiddenInput name="automatic_token_management" value="0" />
+              <label className="chat-cgene-checkbox-line">
+                <input
+                  type="checkbox"
+                  name="automatic_token_management"
+                  value="1"
+                  defaultChecked={sidebar.automaticTokenManagement}
+                  onChange={handleSidebarChange}
+                />
+                <span>{TEXT.automaticTokenManagement}</span>
+              </label>
+              <p className="chat-cgene-caption">
+                {sidebar.automaticTokenManagement ? TEXT.automaticTokenManagementHelp : TEXT.tokenOutputDisabled}
+              </p>
             </form>
           </section>
 
@@ -145,6 +211,26 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap, setBootstrapPrese
               </select>
               <p className="chat-cgene-caption">{renderOcrCaption(sidebar.documentOcrMode)}</p>
             </form>
+
+            <div className="chat-cgene-progress-shell">
+              <p className="chat-cgene-label">{TEXT.progressLabel}</p>
+              <div className="chat-cgene-progress-track">
+                <span className="chat-cgene-progress-bar" style={{ width: `${ui.contextPercentage}%` }}></span>
+              </div>
+              <p className="chat-cgene-caption">{`${TEXT.progressTotalPrefix} ${ui.contextTokens} / ${ui.contextWindowTokens} tokens`}</p>
+              <p className="chat-cgene-caption">{`${TEXT.tokenInputLabel}: ${ui.contextTokens} tokens`}</p>
+              {ui.automaticTokenManagement ? (
+                <>
+                  <p className="chat-cgene-caption">{`${TEXT.tokenOutputLabel}: ${ui.calculatedOutputTokens} tokens`}</p>
+                  <p className="chat-cgene-caption">{`${TEXT.tokenWindowLabel}: ${ui.contextWindowTokens} tokens`}</p>
+                  <p className="chat-cgene-caption">{`${TEXT.tokenRemainingLabel}: ${ui.remainingWindowTokens} tokens`}</p>
+                </>
+              ) : null}
+              {ui.contextNearLimit ? <p className="chat-cgene-alert chat-cgene-alert-warning">{TEXT.progressNearLimit}</p> : null}
+              {!ui.contextNearLimit && ui.contextWarning ? <p className="chat-cgene-alert">{TEXT.progressWarning}</p> : null}
+              {ui.automaticTokenManagement && ui.outputReduced ? <p className="chat-cgene-alert">{TEXT.tokenOutputReduced}</p> : null}
+              {ui.inputExceedsWindow ? <p className="chat-cgene-alert chat-cgene-alert-warning">{TEXT.tokenWindowExceeded}</p> : null}
+            </div>
           </section>
 
           <hr className="chat-cgene-divider" />
@@ -292,16 +378,6 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap, setBootstrapPrese
                 ) : null}
               </>
             ) : null}
-
-            <div className="chat-cgene-progress-shell">
-              <p className="chat-cgene-label">{TEXT.progressLabel}</p>
-              <div className="chat-cgene-progress-track">
-                <span className="chat-cgene-progress-bar" style={{ width: `${ui.contextPercentage}%` }}></span>
-              </div>
-              <p className="chat-cgene-caption">{`${TEXT.progressTotalPrefix} ${ui.contextTokens} / 500.000 tokens`}</p>
-              {ui.contextNearLimit ? <p className="chat-cgene-alert chat-cgene-alert-warning">{TEXT.progressNearLimit}</p> : null}
-              {!ui.contextNearLimit && ui.contextWarning ? <p className="chat-cgene-alert">{TEXT.progressWarning}</p> : null}
-            </div>
 
             {documents?.length ? (
               <div className="chat-cgene-bulk-actions">

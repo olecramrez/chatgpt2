@@ -1,5 +1,6 @@
 ﻿import json
 import os
+import re
 import time
 
 import requests
@@ -306,6 +307,33 @@ def _is_content_filter_block(status_code, payload, raw_text):
 
 REASONING_EFFORT_OPTIONS = ["low", "medium", "high", "xhigh"]
 GPT_REASONING_MODELS = {"gpt-5.4"}
+CONTEXT_RETRY_SAFETY_TOKENS = 32
+
+
+def _extract_context_length_retry_limit(raw_text, requested_output_tokens):
+
+    text = str(raw_text or "")
+    requested = int(requested_output_tokens or 0)
+    if requested <= 0:
+        return None
+
+    window_match = re.search(r"maximum context length is\s+(\d+)\s+tokens", text, re.IGNORECASE)
+    input_match = re.search(r"prompt contains at least\s+(\d+)\s+input tokens", text, re.IGNORECASE)
+
+    if not window_match or not input_match:
+        return None
+
+    try:
+        context_window = int(window_match.group(1))
+        input_tokens = int(input_match.group(1))
+    except (TypeError, ValueError):
+        return None
+
+    adjusted_limit = context_window - input_tokens - CONTEXT_RETRY_SAFETY_TOKENS
+    adjusted_limit = min(requested - 1, adjusted_limit)
+    if adjusted_limit <= 0:
+        return 0
+    return adjusted_limit
 
 
 def chat_completion(
@@ -316,6 +344,7 @@ def chat_completion(
     api_version=None,
     allow_only_entraid=None,
     reasoning_effort=None,
+    max_output_tokens=None,
 ):
 
     cfg = _load_runtime_config()
@@ -352,12 +381,21 @@ def chat_completion(
     if not _is_gpt_model(model_name):
         body["model"] = model_name
 
+    if max_output_tokens is not None:
+        limit = max(1, int(max_output_tokens))
+        if _is_gpt_model(model_name):
+            body["max_completion_tokens"] = limit
+        else:
+            body["max_tokens"] = limit
+
     if _supports_temperature(model_name):
         body["temperature"] = float(temperature)
 
     if _is_gpt_model(model_name) and model_name in GPT_REASONING_MODELS:
         if reasoning_effort and reasoning_effort in REASONING_EFFORT_OPTIONS:
             body["reasoning_effort"] = reasoning_effort
+
+    should_retry_context_error = max_output_tokens is not None
 
     for attempt in range(max_retries):
         last_status_code = None
@@ -411,6 +449,26 @@ def chat_completion(
                 continue
 
             payload, raw_text = _parse_error_payload(response)
+
+            if response.status_code == 400 and should_retry_context_error:
+                current_requested_output = body.get("max_completion_tokens") or body.get("max_tokens")
+                retry_limit = _extract_context_length_retry_limit(raw_text, current_requested_output)
+                if retry_limit is not None:
+                    if retry_limit <= 0:
+                        raise LIAClientError(
+                            "Erro LLM: o provedor informou que a entrada ja ocupa toda a janela de contexto disponivel para esta chamada.",
+                            status_code=response.status_code,
+                            response_text=raw_text,
+                            details=payload,
+                        )
+
+                    if _is_gpt_model(model_name):
+                        body["max_completion_tokens"] = retry_limit
+                    else:
+                        body["max_tokens"] = retry_limit
+
+                    should_retry_context_error = False
+                    continue
 
             if _is_content_filter_block(response.status_code, payload, raw_text):
                 detail = str(payload.get("detail", "")).strip()
