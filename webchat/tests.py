@@ -18,9 +18,10 @@ class AutomaticTokenManagementTests(TestCase):
 			messages=[{"role": "user", "content": "Teste curto"}],
 		)
 
-		self.assertEqual(budget["context_window_tokens"], 1_000_000)
-		self.assertEqual(budget["model_max_output_tokens"], 120_000)
-		self.assertLessEqual(budget["available_output_tokens"], 120_000)
+		self.assertEqual(budget["max_input_tokens"], 922_000)
+		self.assertEqual(budget["context_window_tokens"], 1_050_000)
+		self.assertEqual(budget["model_max_output_tokens"], 128_000)
+		self.assertLessEqual(budget["available_output_tokens"], 128_000)
 		self.assertLessEqual(budget["available_output_tokens"], budget["safe_remaining_window_tokens"])
 
 	def test_deepseek_budget_respects_model_limits(self):
@@ -30,11 +31,25 @@ class AutomaticTokenManagementTests(TestCase):
 			messages=[{"role": "user", "content": "Teste curto"}],
 		)
 
-		self.assertEqual(budget["context_window_tokens"], 500_000)
-		self.assertEqual(budget["model_max_output_tokens"], 350_000)
-		self.assertLessEqual(budget["available_output_tokens"], 350_000)
+		self.assertEqual(budget["max_input_tokens"], 1_000_000)
+		self.assertEqual(budget["context_window_tokens"], 1_000_000)
+		self.assertEqual(budget["model_max_output_tokens"], 384_000)
+		self.assertLessEqual(budget["available_output_tokens"], 384_000)
 		self.assertLessEqual(budget["available_output_tokens"], budget["safe_remaining_window_tokens"])
 		self.assertGreaterEqual(budget["remaining_window_tokens"], budget["safe_remaining_window_tokens"])
+
+	def test_gpt_56_budget_uses_input_cap_distinct_from_context_window(self):
+		budget = calculate_output_token_budget(
+			conversation={"system_prompt": "s", "documents": [], "messages": []},
+			model="gpt-5.6-luna",
+			messages=[{"role": "user", "content": "Teste curto"}],
+		)
+
+		self.assertEqual(budget["max_input_tokens"], 922_000)
+		self.assertEqual(budget["context_window_tokens"], 1_050_000)
+		self.assertEqual(budget["model_max_output_tokens"], 128_000)
+		self.assertGreater(budget["remaining_window_tokens"], budget["remaining_input_tokens"])
+		self.assertLessEqual(budget["available_output_tokens"], budget["safe_remaining_window_tokens"])
 
 	def test_context_retry_limit_uses_api_reported_input_tokens(self):
 		retry_limit = _extract_context_length_retry_limit(
@@ -82,7 +97,7 @@ class AutomaticTokenManagementViewTests(TestCase):
 
 		self.assertEqual(response.status_code, 200)
 		_, call_kwargs = complete_response_mock.call_args
-		self.assertEqual(call_kwargs["max_output_tokens"], 120_000)
+		self.assertEqual(call_kwargs["max_output_tokens"], 128_000)
 
 	@patch("webchat.views._resolve_output_limit")
 	@patch("webchat.views.complete_response")

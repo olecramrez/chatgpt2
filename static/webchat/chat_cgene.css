@@ -609,7 +609,7 @@ details summary {
 
 .chat-cgene-composer-box .chat-cgene-composer-actions {
     display: grid;
-    grid-template-columns: minmax(18rem, 42rem) 1fr auto;
+    grid-template-columns: minmax(18rem, 42rem) auto auto;
     gap: 0;
     align-items: start;
     padding-top: 0.75rem;
@@ -665,6 +665,22 @@ details summary {
     grid-column: 3;
 }
 
+.chat-cgene-new-conversation-button {
+    width: 189.75px;
+    min-width: 189.75px;
+    white-space: nowrap;
+    align-self: start;
+    justify-self: center;
+    grid-row: 1;
+    grid-column: 2;
+    margin-inline: 1rem;
+    border-color: var(--chat-cgene-accent);
+}
+
+.chat-cgene-new-conversation-button:hover {
+    background: #eef4ff;
+}
+
 .chat-cgene-composer-hint {
     margin: 0;
     position: absolute;
@@ -710,16 +726,19 @@ details summary {
     }
 
     .chat-cgene-attachment-group,
+    .chat-cgene-new-conversation-button,
     .chat-cgene-send-button {
         grid-column: auto;
         width: auto;
     }
 
+    .chat-cgene-new-conversation-button,
     .chat-cgene-send-button,
     .chat-cgene-file-trigger {
         min-width: 189.75px;
     }
 
+    .chat-cgene-new-conversation-button,
     .chat-cgene-send-button {
         align-self: flex-end;
     }

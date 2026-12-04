@@ -294,7 +294,7 @@ def _handle_chat_action(request: HttpRequest, conversation: dict) -> HttpRespons
 			"content": response_text,
 		}
 	)
-	ensure_conversation_title(conversation, model=question_model)
+	ensure_conversation_title(conversation)
 	save_conversation(conversation)
 	return _redirect_current(conversation)
 
@@ -369,7 +369,7 @@ def _handle_chat_action_json(request: HttpRequest, conversation: dict) -> JsonRe
 				"content": response_text,
 			}
 		)
-		ensure_conversation_title(conversation, model=question_model)
+		ensure_conversation_title(conversation)
 		save_conversation(conversation)
 
 	context = _build_context(request, conversation)
@@ -439,7 +439,7 @@ def _handle_conversation_action_json(request: HttpRequest, conversation: dict) -
 
 	if action == "new_conversation":
 		if conversation_has_content(conversation):
-			ensure_conversation_title(conversation, model=request.session.get("model"))
+			ensure_conversation_title(conversation)
 		conversation = create_conversation(SYSTEM_PROMPT)
 		_set_active_conversation_id(request, conversation["id"])
 
@@ -494,7 +494,7 @@ def _handle_action(request: HttpRequest, conversation: dict) -> HttpResponseRedi
 
 	if action == "new_conversation":
 		if conversation_has_content(conversation):
-			ensure_conversation_title(conversation, model=request.session.get("model"))
+			ensure_conversation_title(conversation)
 		new_conversation = create_conversation(SYSTEM_PROMPT)
 		_set_active_conversation_id(request, new_conversation["id"])
 		return _redirect_current(new_conversation)
@@ -759,7 +759,7 @@ def _build_context(request: HttpRequest, conversation: dict) -> dict:
 	messages_for_budget = build_messages_for_llm(conversation)
 	token_budget = calculate_output_token_budget(conversation, current_model, messages=messages_for_budget)
 	context_tokens = int(token_budget["input_tokens"])
-	context_limit = max(int(token_budget["context_window_tokens"]), 1)
+	context_limit = max(int(token_budget["max_input_tokens"]), 1)
 	context_percentage = min(context_tokens / context_limit, 1.0)
 	downloads_context = _build_downloads_context(conversation)
 	conversation_messages = _conversation_messages_for_template(conversation)

@@ -31,6 +31,16 @@ SYSTEM_PROMPT = (
 
 MODEL_OPTIONS = [
     "gpt-5.4",
+    "gpt-5.6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-6-astra",
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6.1-sol",
+    "gpt-6.1-terra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
     "deepseek-ai/DeepSeek-V4-Flash",
 ]
 
@@ -88,12 +98,64 @@ def _env_int(name: str, default: int) -> int:
 
 MODEL_TOKEN_LIMITS = {
     "gpt-5.4": {
-        "context_window_tokens": _env_int("CHAT_CGENE_GPT_5_4_CONTEXT_WINDOW_TOKENS", 1_000_000),
-        "max_output_tokens": _env_int("CHAT_CGENE_GPT_5_4_MAX_OUTPUT_TOKENS", 120_000),
+        "max_input_tokens": _env_int("CHAT_CGENE_GPT_5_4_MAX_INPUT_TOKENS", 922_000),
+        "context_window_tokens": _env_int("CHAT_CGENE_GPT_5_4_CONTEXT_WINDOW_TOKENS", 1_050_000),
+        "max_output_tokens": _env_int("CHAT_CGENE_GPT_5_4_MAX_OUTPUT_TOKENS", 128_000),
+    },
+    "gpt-5.6-luna": {
+        "max_input_tokens": _env_int("CHAT_CGENE_GPT_5_6_LUNA_MAX_INPUT_TOKENS", 922_000),
+        "context_window_tokens": _env_int("CHAT_CGENE_GPT_5_6_LUNA_CONTEXT_WINDOW_TOKENS", 1_050_000),
+        "max_output_tokens": _env_int("CHAT_CGENE_GPT_5_6_LUNA_MAX_OUTPUT_TOKENS", 128_000),
+    },
+    "gpt-5.6-sol": {
+        "max_input_tokens": _env_int("CHAT_CGENE_GPT_5_6_SOL_MAX_INPUT_TOKENS", 922_000),
+        "context_window_tokens": _env_int("CHAT_CGENE_GPT_5_6_SOL_CONTEXT_WINDOW_TOKENS", 1_050_000),
+        "max_output_tokens": _env_int("CHAT_CGENE_GPT_5_6_SOL_MAX_OUTPUT_TOKENS", 128_000),
+    },
+    "gpt-5.6-terra": {
+        "max_input_tokens": _env_int("CHAT_CGENE_GPT_5_6_TERRA_MAX_INPUT_TOKENS", 922_000),
+        "context_window_tokens": _env_int("CHAT_CGENE_GPT_5_6_TERRA_CONTEXT_WINDOW_TOKENS", 1_050_000),
+        "max_output_tokens": _env_int("CHAT_CGENE_GPT_5_6_TERRA_MAX_OUTPUT_TOKENS", 128_000),
+    },
+    "gpt-6-astra": {
+        "max_input_tokens": _env_int("CHAT_CGENE_GPT_6_ASTRA_MAX_INPUT_TOKENS", 922_000),
+        "context_window_tokens": _env_int("CHAT_CGENE_GPT_6_ASTRA_CONTEXT_WINDOW_TOKENS", 1_050_000),
+        "max_output_tokens": _env_int("CHAT_CGENE_GPT_6_ASTRA_MAX_OUTPUT_TOKENS", 128_000),
+    },
+    "gpt-6-luna": {
+        "max_input_tokens": _env_int("CHAT_CGENE_GPT_6_LUNA_MAX_INPUT_TOKENS", 922_000),
+        "context_window_tokens": _env_int("CHAT_CGENE_GPT_6_LUNA_CONTEXT_WINDOW_TOKENS", 1_050_000),
+        "max_output_tokens": _env_int("CHAT_CGENE_GPT_6_LUNA_MAX_OUTPUT_TOKENS", 128_000),
+    },
+    "gpt-6-sol": {
+        "max_input_tokens": _env_int("CHAT_CGENE_GPT_6_SOL_MAX_INPUT_TOKENS", 922_000),
+        "context_window_tokens": _env_int("CHAT_CGENE_GPT_6_SOL_CONTEXT_WINDOW_TOKENS", 1_050_000),
+        "max_output_tokens": _env_int("CHAT_CGENE_GPT_6_SOL_MAX_OUTPUT_TOKENS", 128_000),
+    },
+    "gpt-6.1-sol": {
+        "max_input_tokens": _env_int("CHAT_CGENE_GPT_6_1_SOL_MAX_INPUT_TOKENS", 922_000),
+        "context_window_tokens": _env_int("CHAT_CGENE_GPT_6_1_SOL_CONTEXT_WINDOW_TOKENS", 1_050_000),
+        "max_output_tokens": _env_int("CHAT_CGENE_GPT_6_1_SOL_MAX_OUTPUT_TOKENS", 128_000),
+    },
+    "gpt-6.1-terra": {
+        "max_input_tokens": _env_int("CHAT_CGENE_GPT_6_1_TERRA_MAX_INPUT_TOKENS", 922_000),
+        "context_window_tokens": _env_int("CHAT_CGENE_GPT_6_1_TERRA_CONTEXT_WINDOW_TOKENS", 1_050_000),
+        "max_output_tokens": _env_int("CHAT_CGENE_GPT_6_1_TERRA_MAX_OUTPUT_TOKENS", 128_000),
+    },
+    "gpt-6.2-astra": {
+        "max_input_tokens": _env_int("CHAT_CGENE_GPT_6_2_ASTRA_MAX_INPUT_TOKENS", 922_000),
+        "context_window_tokens": _env_int("CHAT_CGENE_GPT_6_2_ASTRA_CONTEXT_WINDOW_TOKENS", 1_050_000),
+        "max_output_tokens": _env_int("CHAT_CGENE_GPT_6_2_ASTRA_MAX_OUTPUT_TOKENS", 128_000),
+    },
+    "gpt-6.2-sol": {
+        "max_input_tokens": _env_int("CHAT_CGENE_GPT_6_2_SOL_MAX_INPUT_TOKENS", 922_000),
+        "context_window_tokens": _env_int("CHAT_CGENE_GPT_6_2_SOL_CONTEXT_WINDOW_TOKENS", 1_050_000),
+        "max_output_tokens": _env_int("CHAT_CGENE_GPT_6_2_SOL_MAX_OUTPUT_TOKENS", 128_000),
     },
     "deepseek-ai/DeepSeek-V4-Flash": {
-        "context_window_tokens": _env_int("CHAT_CGENE_DEEPSEEK_V4_FLASH_CONTEXT_WINDOW_TOKENS", 500_000),
-        "max_output_tokens": _env_int("CHAT_CGENE_DEEPSEEK_V4_FLASH_MAX_OUTPUT_TOKENS", 350_000),
+        "max_input_tokens": _env_int("CHAT_CGENE_DEEPSEEK_V4_FLASH_MAX_INPUT_TOKENS", 1_000_000),
+        "context_window_tokens": _env_int("CHAT_CGENE_DEEPSEEK_V4_FLASH_CONTEXT_WINDOW_TOKENS", 1_000_000),
+        "max_output_tokens": _env_int("CHAT_CGENE_DEEPSEEK_V4_FLASH_MAX_OUTPUT_TOKENS", 384_000),
     },
 }
 OCR_MODE_OPTIONS = {
@@ -252,6 +314,10 @@ def current_datetime_context() -> str:
 
 def get_model_token_limits(model: str) -> dict[str, int]:
     configured_limits = MODEL_TOKEN_LIMITS.get(model, {})
+    max_input_tokens = max(
+        1,
+        int(configured_limits.get("max_input_tokens", CONTEXT_METER_MAX_TOKENS)),
+    )
     context_window_tokens = max(
         1,
         int(configured_limits.get("context_window_tokens", CONTEXT_METER_MAX_TOKENS)),
@@ -261,6 +327,7 @@ def get_model_token_limits(model: str) -> dict[str, int]:
         int(configured_limits.get("max_output_tokens", min(120_000, context_window_tokens))),
     )
     return {
+        "max_input_tokens": min(max_input_tokens, context_window_tokens),
         "context_window_tokens": context_window_tokens,
         "max_output_tokens": min(max_output_tokens, context_window_tokens),
     }
@@ -340,6 +407,7 @@ def calculate_output_token_budget(conversation: dict, model: str, messages: list
             separators=(",", ":"),
         )
         input_tokens = estimate_tokens(serialized_messages)
+    remaining_input_tokens = max(token_limits["max_input_tokens"] - input_tokens, 0)
     remaining_window_tokens = max(token_limits["context_window_tokens"] - input_tokens, 0)
     safe_remaining_window_tokens = max(remaining_window_tokens - OUTPUT_TOKEN_SAFETY_MARGIN, 0)
     available_output_tokens = min(
@@ -348,13 +416,15 @@ def calculate_output_token_budget(conversation: dict, model: str, messages: list
     )
     return {
         "input_tokens": input_tokens,
+        "max_input_tokens": token_limits["max_input_tokens"],
+        "remaining_input_tokens": remaining_input_tokens,
         "context_window_tokens": token_limits["context_window_tokens"],
         "remaining_window_tokens": remaining_window_tokens,
         "safe_remaining_window_tokens": safe_remaining_window_tokens,
         "model_max_output_tokens": token_limits["max_output_tokens"],
         "available_output_tokens": available_output_tokens,
         "output_reduced": available_output_tokens < token_limits["max_output_tokens"],
-        "input_exceeds_window": input_tokens >= token_limits["context_window_tokens"],
+        "input_exceeds_window": input_tokens >= token_limits["max_input_tokens"],
     }
 
 

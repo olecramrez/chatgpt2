@@ -5,8 +5,22 @@ param(
 
 Set-StrictMode -Version Latest
 
+function Test-ChatStartupVerbose {
+    $envItem = Get-Item Env:CHAT_CGENE_VERBOSE_STARTUP -ErrorAction SilentlyContinue
+    if (-not $envItem) {
+        return $false
+    }
+
+    $value = ("{0}" -f $envItem.Value).Trim().ToLowerInvariant()
+    return @("1", "true", "yes", "on") -contains $value
+}
+
 function Write-ChatRuntimeStatus {
     param([string] $Message)
+
+    if (-not (Test-ChatStartupVerbose)) {
+        return
+    }
 
     Write-Host "[Chat CGENE] $Message"
 }

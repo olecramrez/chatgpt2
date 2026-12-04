@@ -1,0 +1,77 @@
+[
+  {
+    "name": "LIA-CGU",
+    "vendor": "customendpoint",
+    "apiKey": "${input:chat.lm.secret.5afafe0a}",
+    "apiType": "messages",
+    "models": [
+      {
+        "id": "deepseek-ai/DeepSeek-V4-Flash",
+        "name": "deepseek-ai/DeepSeek-V4-Flash",
+        "url": "https://lia-api.cgu.gov.br/api/resources/Individual/cgu/messages?allow_only_entraid=false",
+        "toolCalling": true,
+        "vision": false,
+        "maxInputTokens": 1000000,
+        "maxOutputTokens": 384000,
+        "requestHeaders": {
+          "Authorization": "Bearer ${apiKey}"
+        }
+      }
+    ]
+  },
+  {
+    "name": "GPT",
+    "vendor": "customendpoint",
+    "apiKey": "${input:chat.lm.secret.7ae24759}",
+    "apiType": "chat-completions",
+    "models": [
+      {
+        "id": "gpt-5.4",
+        "name": "GPT-5.4",
+        "url": "https://lia-api.cgu.gov.br/api/resources/DiretoGpt/openai/deployments/gpt-5.4/chat/completions?api-version=2025-04-01-preview",
+        "toolCalling": true,
+        "vision": true,
+        "maxInputTokens": 922000,
+        "maxOutputTokens": 128000,
+        "thinking": true,
+        "supportsReasoningEffort": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "reasoningEffortFormat": "chat-completions",
+        "requestHeaders": {
+          "Authorization": "Bearer ${apiKey}"
+        }
+      },
+      {
+        "id": "gpt-6.2-sol",
+        "name": "GPT-6.2 Sol",
+        "url": "https://lia-api.cgu.gov.br/api/resources/DiretoGpt/openai/deployments/gpt-6.2-sol/chat/completions?api-version=2026-07-09",
+        "version": "2026-07-09",
+        "toolCalling": true,
+        "vision": true,
+        "maxInputTokens": 922000,
+        "maxOutputTokens": 128000,
+        "requestHeaders": {
+          "Authorization": "Bearer ${apiKey}"
+        }
+      }
+    ],
+    "settings": {
+      "gpt-5.4": {
+        "reasoningEffort": "high"
+      }
+    }
+  },
+  {
+    "name": "Copilot",
+    "vendor": "agent-host-copilotcli",
+    "settings": {
+      "customendpoint/GPT/gpt-5.4": {
+        "thinkingLevel": "xhigh"
+      }
+    }
+  }
+]

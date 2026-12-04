@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { getBootstrap } from '../bootstrapStore';
 import { emitNotice } from '../noticeBus';
 import { requestBootstrapUpdate } from '../utils/bootstrapMutations';
+import { submitConversationActionAsync } from '../utils/conversationActions';
 import { escapeHtml } from '../utils/forms';
 
 export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
@@ -23,9 +24,16 @@ export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
     }
 
     const fileInput = composerForm.querySelector('input[name="documents"]');
+    const actionField = composerForm.querySelector('#chat-cgene-composer-action');
     const promptHeightKey = 'chat-cgene-prompt-height';
     const promptDraftKey = `chat-cgene-prompt-draft-${conversationId}`;
     const chatScrollKey = 'chat-cgene-scroll-to-last-message';
+
+    const setComposerAction = (value) => {
+      if (actionField instanceof HTMLInputElement) {
+        actionField.value = value;
+      }
+    };
 
     const scrollChatToLastMessage = () => {
       const lastMessage = document.getElementById('chat-cgene-last-message');
@@ -56,6 +64,7 @@ export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
     };
 
     const submitChatAsync = async () => {
+      setComposerAction('chat_submit');
       const formData = new FormData(composerForm);
       const payload = await requestBootstrapUpdate(bootstrap.api.chatSubmitUrl, {
         method: 'POST',
@@ -63,6 +72,7 @@ export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
         setBootstrap,
       });
 
+      resetTransientComposerState();
       hidePendingState();
       return payload;
     };
@@ -104,6 +114,21 @@ export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
     const clearAttachmentOnlyMode = () => {
       if (attachmentOnlyMode instanceof HTMLInputElement) {
         attachmentOnlyMode.value = '0';
+      }
+    };
+
+    const clearFileSelection = () => {
+      if (fileInput instanceof HTMLInputElement) {
+        fileInput.value = '';
+      }
+    };
+
+    const resetTransientComposerState = () => {
+      clearAttachmentOnlyMode();
+      clearFileSelection();
+
+      if (promptSnapshot instanceof HTMLInputElement) {
+        promptSnapshot.value = '';
       }
     };
 
@@ -213,6 +238,8 @@ export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
         return;
       }
 
+      setComposerAction('chat_submit');
+
       if (prompt.value) {
         window.sessionStorage.setItem(promptDraftKey, prompt.value);
       }
@@ -283,6 +310,21 @@ export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
 
     const onComposerSubmit = async (event) => {
       event.preventDefault();
+      const submitter = event.submitter;
+      const submitAction = submitter instanceof HTMLButtonElement ? submitter.value : '';
+
+      if (submitAction === 'new_conversation') {
+        setComposerAction('new_conversation');
+        try {
+          await submitConversationActionAsync(composerForm, bootstrap, setBootstrap);
+          resetTransientComposerState();
+        } catch (error) {
+          console.error(error);
+          composerForm.submit();
+        }
+        return;
+      }
+
       if (!(attachmentOnlyMode instanceof HTMLInputElement) || attachmentOnlyMode.value !== '1') {
         window.sessionStorage.removeItem(promptDraftKey);
       }
@@ -309,6 +351,8 @@ export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
     };
 
     const onBootstrapUpdated = () => {
+      setComposerAction('chat_submit');
+      resetTransientComposerState();
       hidePendingState();
     };
 
@@ -329,5 +373,5 @@ export function useComposerBehavior(conversationId, bootstrap, setBootstrap) {
       composerForm.removeEventListener('submit', onComposerSubmit);
       window.removeEventListener('chat-cgene:bootstrap-updated', onBootstrapUpdated);
     };
-  }, [bootstrap.api.chatSubmitUrl, conversationId, setBootstrap]);
+  }, [bootstrap, bootstrap.api.chatSubmitUrl, conversationId, setBootstrap]);
 }

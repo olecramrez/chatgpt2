@@ -238,8 +238,8 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap, setBootstrapPrese
           <section className="chat-cgene-section">
             <form method="post" action={actionUrl} onSubmit={handleConversationSubmit}>
               <CsrfToken token={csrfToken} />
-              <HiddenInput name="action" value="new_conversation" />
-              <button type="submit" className="chat-cgene-button chat-cgene-button-primary">{TEXT.newConversation}</button>
+              <HiddenInput name="action" value="delete_conversation" />
+              <button type="submit" className="chat-cgene-button chat-cgene-button-danger">{TEXT.deleteConversation}</button>
             </form>
           </section>
 
@@ -257,11 +257,6 @@ export function Sidebar({ bootstrap, sidebarRef, setBootstrap, setBootstrapPrese
                   className="chat-cgene-input"
                 />
                 <button type="submit" className="chat-cgene-button">{TEXT.saveTitle}</button>
-              </form>
-              <form method="post" action={actionUrl} onSubmit={handleConversationSubmit}>
-                <CsrfToken token={csrfToken} />
-                <HiddenInput name="action" value="delete_conversation" />
-                <button type="submit" className="chat-cgene-button chat-cgene-button-danger">{TEXT.deleteConversation}</button>
               </form>
             </div>
           </section>

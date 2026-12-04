@@ -10,6 +10,10 @@ Add-Type -AssemblyName System.Windows.Forms
 function Write-Status {
     param([string] $Message)
 
+    if (-not (Test-ChatStartupVerbose)) {
+        return
+    }
+
     Write-Host "[Chat CGENE] $Message"
 }
 
@@ -129,7 +133,7 @@ $Log = Join-Path $ProjectDir "django-$Port.log"
 $ErrLog = Join-Path $ProjectDir "django-$Port.err.log"
 
 $Arguments = @(
-    $Manage,
+    ('"{0}"' -f $Manage),
     "runserver",
     "127.0.0.1:$Port"
 )

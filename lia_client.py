@@ -221,7 +221,7 @@ def get_embedding_batch(texts, max_retries=5):
 def _supports_temperature(model_name):
 
     model = str(model_name or "").strip().lower()
-    return not (model.startswith("o3") or model.startswith("gpt-5"))
+    return not (model.startswith("o3") or model.startswith("gpt-"))
 
 
 def _extract_version_date(version_text):
@@ -245,7 +245,7 @@ def _resolve_chat_api_version(model_name, configured_api_version):
     model = str(model_name or "").strip().lower()
     configured = str(configured_api_version or "").strip()
 
-    if model.startswith("gpt-5"):
+    if model.startswith("gpt-"):
         configured_date = _extract_version_date(configured)
         min_date = _extract_version_date(MIN_GPT5_API_VERSION)
         if configured_date and min_date and configured_date >= min_date:
@@ -306,7 +306,19 @@ def _is_content_filter_block(status_code, payload, raw_text):
 
 
 REASONING_EFFORT_OPTIONS = ["low", "medium", "high", "xhigh"]
-GPT_REASONING_MODELS = {"gpt-5.4"}
+GPT_REASONING_MODELS = {
+    "gpt-5.4",
+    "gpt-5.6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-6-astra",
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6.1-sol",
+    "gpt-6.1-terra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+}
 CONTEXT_RETRY_SAFETY_TOKENS = 32
 
 
